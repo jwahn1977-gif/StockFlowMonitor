@@ -4,6 +4,8 @@ LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 �
 - Python 판 (PC pywebview + 안드로이드 APK, Chaquopy): https://github.com/jwahn1977-gif/StockFlowMonitor
 - Rust 판 (Tauri, PC exe + APK): https://github.com/jwahn1977-gif/StockFlowMonitor_Rust
 두 저장소는 서로의 폴더를 경로로 읽지 않는다. 같은 부모 폴더 아래에 나란히 받는 것을 권한다.
+**LG 작업 폴더: `C:\JWAHN\Development\CLAUDE_WORK`** (사용자 지정) → `C:\JWAHN\Development\CLAUDE_WORK\StockFlowMonitor` · `...\StockFlowMonitor_Rust`.
+두 PC (옛 PC RAONX-JWAHN360 · LG) 에서 모두 고칠 수 있다 — **고치기 전에 `git pull`, 끝나면 `git push`**, 한 번에 한 곳에서만 고친다. versionCode 는 받은 값에서 하나씩 올린다.
 
 ## 지금 판
 | 판 | 결과물 (옛 PC 에만 있음, 저장소에 없음) | versionCode |
@@ -12,12 +14,15 @@ LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 �
 | Rust 0.9.9-RS | `release\StockFlowMonitorRS_v0.9.9-RS.apk` + PC exe | 9009 |
 변경 내역: Python 판 `dev\NEXT_RELEASE.md` (0.9.2 ~ 0.9.9).
 
-## 저장소에 없는 것 — 옮기지 않음 (사용자 결정 2026-12-12 10:30)
-- `config\` (서명 키 · 관심 종목 · 그림) 는 **옮기지 않는다.** 휴대폰은 시험만 했고 남길 자료가 없음, 계좌 기록도 없음.
-  → **LG 에서 새 서명 키를 만든다** (아래). 휴대폰의 옛 앱 두 개 (StockFlowMonitor · StockFlowMonitor RS) 는 서명이 달라 업데이트가 안 되므로 **한 번 지우고 새로 설치**하라고 사용자에게 알린다.
+## 저장소에 없는 것 (사용자 결정 2026-12-12 10:30)
+- **서명 키는 옛 PC 것을 두 PC 공통으로 쓴다** — 사용자가 `config\android_keystore\` (`stockflow.jks` · `keystore.properties`) 를 USB 로
+  `C:\JWAHN\Development\CLAUDE_WORK\StockFlowMonitor\config\android_keystore\` 에 넣는다. 이 키로 만들면 휴대폰 앱 위에 그대로 업데이트된다.
+  키 파일은 읽기만 하고, 비밀번호를 화면 · 로그 · 커밋에 쓰지 않는다. 새 키를 만들지 않는다.
+- 관심 종목 `settings.json` · 그림 `drawings\` 는 옮기지 않음 (휴대폰은 시험만 했고 남길 자료 없음, 계좌 기록도 없음).
 - `data\` · `release\` · `work\` · `send\` — 다시 만들 수 있거나 옛 결과물.
 
-## 새 서명 키 만들기 (LG, 처음 한 번)
+## (키 파일이 안 왔을 때만) 새 서명 키 만들기
+- 새 키로 만든 APK 는 휴대폰의 옛 앱 위에 업데이트가 안 된다 — 옛 앱을 지우고 설치해야 하며, 옛 PC 에서 만든 APK 와도 서로 업데이트가 안 된다. 사용자에게 먼저 묻는다.
 - 키가 없으면 Python 판 gradle 은 서명 없는 APK, Rust 판 `build_apk.bat` 은 서명을 건너뛴다 — 둘 다 휴대폰에 안 깔림.
 - `StockFlowMonitor\config\android_keystore\` 를 만들고, JDK 의 `keytool` 로 `stockflow.jks` 를 만든다 (RSA 2048, 유효 10000 일, 별칭 예 `stockflow`).
   비밀번호는 **사용자가 직접 정해 입력**하게 하고 (Claude 가 정하지 않음), 화면 · 로그 · 이 파일 · 커밋에 쓰지 않는다.
