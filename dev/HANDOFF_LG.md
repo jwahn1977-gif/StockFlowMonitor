@@ -74,3 +74,5 @@ Python 판 안드로이드: `dev\android\local.properties` 가 저장소에 없�
 - 건별 체결: 공개 출처 못 찾음 (404 · 410). **1 분 단위 체결은 됨**: 다음 금융 `https://finance.daum.net/api/quote/A<코드>/times?symbolCode=A<코드>&page=1&perPage=20&pagination=true` (Referer `https://finance.daum.net/quotes/A<코드>` 필요) — 시각 · 체결가 · 그 1 분 거래량 · 누적 거래량.
 - 안: 가 (추천) 코드 검토 + 1 분 단위 체결 칸 + [5 호가 | 10 호가] 단추 (10 호가 출처 30 분 더 찾고 없으면 '자료 없음'), 약 2 시간 30 분, v0.9.10 · 나 증권사 API (키 · 계좌 사용자 입력, 시세 읽기만), 약 반나절 · 다 코드 검토만, 30 분.
 - Rust 판 v0.9.9 상단 메뉴가 휴대폰 상태 표시줄과 겹치던 것: 고쳤으나 실제 휴대폰 확인 전 (`MainActivity.kt` insets).
+
+- (2026-12-12 오후) 검토 높음 · 중간 고침 (P1~P7 · R1 · R2 · R5 · R8) - 자세히 dev\REVIEW_20261212.md '고친 것'. 빌드는 다음 배포 (NEXT_RELEASE 0.9.11).

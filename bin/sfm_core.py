@@ -7,6 +7,7 @@
 import json
 import os
 import sys
+import threading
 import time
 import urllib.request
 
@@ -52,26 +53,71 @@ def is_kr(code):
     return len(c) == 6 and c[0].isdigit()
 
 
+# 규칙 값의 허용 범위 (2026-12-12 검토 P5: 기간 0 → 0 으로 나누기로 모든 분석 실패)
+RULE_RANGE = {"flat_days": (1, 60), "near_pct": (0.0, 50.0), "vol_window": (1, 250), "vol_mult": (0.0, 20.0),
+              "flow_days": (1, 250), "mfi_days": (1, 250), "exit_pct": (-50.0, 50.0), "min_score": (0, 10)}
+
+
+def clean_rule(rule):
+    """규칙 값을 기본값의 형 (int · float) 으로 바꾸고 RULE_RANGE 안으로 묶는다. 바꿀 수 없는 값은 기본값."""
+    R = dict(DEFAULT_SETTINGS["rule"])
+    for k, v in (rule or {}).items():
+        if k not in R:
+            R[k] = v
+            continue
+        typ = type(DEFAULT_SETTINGS["rule"][k])
+        try:
+            x = typ(float(v)) if typ is int else typ(v)
+        except Exception:
+            continue
+        if x != x:                      # NaN
+            continue
+        lo, hi = RULE_RANGE.get(k, (x, x))
+        R[k] = min(max(x, lo), hi)
+    return R
+
+
+def read_json(path):
+    """json 파일 읽기. 없거나 깨졌으면 None."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def write_json(path, obj, indent=None, keep_bak=False):
+    """json 을 .tmp 에 다 쓴 뒤 os.replace 로 바꾼다 (쓰는 중에 앱이 죽어도 원본이 깨지지 않음, 2026-12-12 검토 P4 · P7).
+    keep_bak = 바꾸기 전 파일을 .bak 으로 남김 (설정 파일)."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = "%s.%d.tmp" % (path, threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=indent)
+    if keep_bak and os.path.exists(path) and read_json(path) is not None:
+        try:
+            import shutil
+            shutil.copyfile(path, path + ".bak")
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
 def load_settings():
     s = json.loads(json.dumps(DEFAULT_SETTINGS))
     if os.path.exists(CONFIG_PATH):
-        try:
-            with open(CONFIG_PATH, encoding="utf-8") as f:
-                u = json.load(f)
-            for k, v in u.items():
-                if k == "rule":
-                    s["rule"].update(v)
-                else:
-                    s[k] = v
-        except Exception:
-            pass
+        u = read_json(CONFIG_PATH)
+        if not isinstance(u, dict):     # 깨진 설정 → 마지막으로 잘 저장된 .bak (관심 종목이 사라지지 않게, 검토 P4)
+            u = read_json(CONFIG_PATH + ".bak")
+        for k, v in (u if isinstance(u, dict) else {}).items():
+            if k == "rule":
+                s["rule"].update(v if isinstance(v, dict) else {})
+            else:
+                s[k] = v
     return s
 
 
 def save_settings(s):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(s, f, ensure_ascii=False, indent=1)
+    write_json(CONFIG_PATH, s, indent=1, keep_bak=True)
 
 
 # ---------------------------------------------------------------- 자료 수집
@@ -156,20 +202,19 @@ def period_rows(code, unit="week", use_cache_sec=600):
     os.makedirs(DATA_DIR, exist_ok=True)
     path = os.path.join(DATA_DIR, "%s_%s.json" % (code, unit))
     if use_cache_sec and os.path.exists(path) and time.time() - os.path.getmtime(path) < use_cache_sec:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        d = read_json(path)              # 깨진 캐시면 None → 새로 받음 (2026-12-12 검토 P7)
+        if d is not None:
+            return d
     try:
         rows = fetch_period(code, unit)
     except Exception:
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                d = json.load(f)
+        d = read_json(path)
+        if d is not None:
             d["stale"] = True
             return d
         raise
     data = {"code": code, "unit": unit, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
+    write_json(path, data)
     return data
 
 
@@ -204,16 +249,16 @@ def fetch_rows(code, start, use_cache_sec=600):
     os.makedirs(DATA_DIR, exist_ok=True)
     path = os.path.join(DATA_DIR, "%s_%s.json" % (code, start))
     if use_cache_sec and os.path.exists(path) and time.time() - os.path.getmtime(path) < use_cache_sec:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        d = read_json(path)              # 깨진 캐시면 None → 새로 받음 (2026-12-12 검토 P7)
+        if d is not None:
+            return d
     end = time.strftime("%Y%m%d")
     try:
         px = fetch_ohlcv(code, start, end)
         inv = fetch_investor(code, start)
     except Exception:
-        if os.path.exists(path):          # 접속 실패 - 이전에 받은 자료
-            with open(path, encoding="utf-8") as f:
-                d = json.load(f)
+        d = read_json(path)               # 접속 실패 - 이전에 받은 자료
+        if d is not None:
             d["stale"] = True
             return d
         raise
@@ -227,8 +272,7 @@ def fetch_rows(code, start, use_cache_sec=600):
         r.update(i or {"frgn": 0, "inst": 0, "indiv": 0, "hold": ""})
         rows.append(r)
     data = {"code": code, "start": start, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
+    write_json(path, data)
     return data
 
 
@@ -311,8 +355,7 @@ def mfi(highs, lows, closes, vols, n=14):
 # ---------------------------------------------------------------- 분석
 def analyze(rows, rule=None):
     """일별 자료 -> 평단 · 지표 · 신호 · 백테스트."""
-    R = dict(DEFAULT_SETTINGS["rule"])
-    R.update(rule or {})
+    R = clean_rule(rule)
     n = len(rows)
     C = [r["close"] for r in rows]
     H = [r["high"] for r in rows]

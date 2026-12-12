@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String err = null;
             int port = 0;
+            String tok = "";
             try {
                 File root = getFilesDir();
                 copyAssets(getAssets(), "ui", new File(root, "ui"));
@@ -50,20 +51,22 @@ public class MainActivity extends Activity {
                 PyObject m = Python.getInstance().getModule("sfm_android");
                 port = m.callAttr("start", root.getAbsolutePath(),
                         new File(root, "ui").getAbsolutePath()).toInt();
+                tok = m.callAttr("token").toString();     // 2026-12-12 검토 P1: 앱 안 서버 API 토큰
             } catch (Throwable t) {
                 err = t.toString();
             }
             final String e = err;
             final int p = port;
+            final String t = tok;
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (e != null) { wait.setText("시작 실패\n" + e); return; }
-                openWeb(p);
+                openWeb(p, t);
             });
         }).start();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void openWeb(int port) {
+    private void openWeb(int port, String tok) {
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -101,7 +104,7 @@ public class MainActivity extends Activity {
         });
         setContentView(box);
         box.requestApplyInsets();                             // 여백을 바로 다시 계산 (시작 화면에서 바꿔 끼운 뒤)
-        web.loadUrl("http://127.0.0.1:" + port + "/index.html");
+        web.loadUrl("http://127.0.0.1:" + port + "/index.html#t=" + tok);   // 토큰은 # 뒤라 서버 기록 · 다른 앱에 안 감
     }
 
     /** 백그라운드 감시 서비스 켜기 · 끄기 (설정은 앱 저장소에 남아 다음에 켤 때도 그대로) */

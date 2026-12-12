@@ -8,10 +8,11 @@ import os
 import threading
 
 _srv = None
+_tok = None          # 화면만 아는 API 토큰 (2026-12-12 검토 P1)
 
 
 def start(root, ui):
-    global _srv
+    global _srv, _tok
     if _srv is not None:
         return _srv.server_address[1]
     os.environ["SFM_ROOT"] = root
@@ -19,16 +20,22 @@ def start(root, ui):
     for d in ("config", "data"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
     import sfm_app
+    _tok = sfm_app.new_token()
     # 포트를 고정해야 화면 주소가 매번 같아 화면 설정 (localStorage) 이 남는다. 쓰고 있으면 다음 번호, 끝으로 빈 포트.
     for p in (18765, 18766, 18767, 0):
         try:
-            _srv = sfm_app.make_server(p)
+            _srv = sfm_app.make_server(p, _tok)
             break
         except OSError:
             continue
     threading.Thread(target=_srv.serve_forever, daemon=True).start()
     sfm_app.start_alerts(_notify)        # 알림 감시 (장중 30 초마다) → 휴대폰 알림
     return _srv.server_address[1]
+
+
+def token():
+    """WebView 가 화면 주소 끝 (#t=...) 에 붙일 토큰. start() 뒤에 부른다."""
+    return _tok or ""
 
 
 def _notify(title, body):

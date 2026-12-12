@@ -255,12 +255,15 @@ def summary(acc_id=None):
     d = load()
     trades = [t for t in d["trades"] if not acc_id or t["account"] == acc_id]
     pos = positions(trades)
-    px, err = _quotes([p["code"] for p in pos if p["qty"] > 0])
+    per_pos = [(a["id"], [t for t in d["trades"] if t["account"] == a["id"]]) for a in d["accounts"]]
+    per_pos = [(i, at, positions(at)) for i, at in per_pos]
+    # 시세는 모든 계좌의 보유 종목으로 받는다 (2026-12-12 검토 P2: 한 계좌를 고르면 다른 계좌 평가액이 0 이 되던 것)
+    codes = {p["code"] for p in pos if p["qty"] > 0}
+    for _, _, ap in per_pos:
+        codes.update(p["code"] for p in ap if p["qty"] > 0)
+    px, err = _quotes(sorted(codes))
     tot = _totals(pos, px)
-    per = []
-    for a in d["accounts"]:
-        at = [t for t in d["trades"] if t["account"] == a["id"]]
-        per.append({"id": a["id"], "n": len(at), "total": _totals(positions(at), px)})
+    per = [{"id": i, "n": len(at), "total": _totals(ap, px)} for i, at, ap in per_pos]
     return {"accounts": d["accounts"], "per_account": per, "account": acc_id or "", "positions": pos,
             "trades": sorted(trades, key=lambda x: (x["date"], x["id"]), reverse=True), "total": tot,
             "time": time.strftime("%H:%M:%S"), "error": err, "path": PF_PATH, "fees": fees_table()}

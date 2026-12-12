@@ -2,10 +2,12 @@
 """StockFlowMonitor - 수급 평단 · 타점 분석 (단독 창).
 
 실행:  pythonw sfm_app.py            단독 창 (pywebview)
-       python  sfm_app.py --serve 8765   창 없이 로컬 서버만 (시험 · 캡처용, http://127.0.0.1:8765/)
+       python  sfm_app.py --serve 8765   창 없이 로컬 서버만 (시험 · 캡처용, 시작할 때 찍히는 주소 http://127.0.0.1:8765/index.html#t=<토큰>)
 """
+import hmac
 import json
 import os
+import secrets
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -298,7 +300,8 @@ class Api:
             return {"ok": False, "error": str(e) if isinstance(e, ValueError) else "%s: %s" % (type(e).__name__, e)}
 
     def portfolio(self, acc_id=None):
-        return self._pf("summary", acc_id or None)
+        # 시세를 받는 동안 (최대 10 초) 잠금을 쥐지 않는다 (2026-12-12 검토 P3). 계좌 파일은 .tmp + os.replace 로 저장되어 읽기만은 안전.
+        return self._pf_free("summary", acc_id or None)
 
     def _pf_free(self, fn, *a):            # 네트워크로 오래 걸리는 계산은 잠금 없이
         try:
@@ -467,12 +470,8 @@ class Api:
             start = "".join(ch for ch in str(start) if ch.isdigit())
             if len(start) == 8:
                 s["start"] = start
-            for k, v in (rule or {}).items():
-                if k in core.DEFAULT_SETTINGS["rule"]:
-                    try:
-                        s["rule"][k] = type(core.DEFAULT_SETTINGS["rule"][k])(v)
-                    except Exception:
-                        pass
+            s["rule"] = core.clean_rule(dict(s["rule"], **{k: v for k, v in (rule or {}).items()
+                                                            if k in core.DEFAULT_SETTINGS["rule"]}))   # 범위 검사 (검토 P5)
             core.save_settings(s)
         return {"ok": True, "settings": s}
 
@@ -488,14 +487,24 @@ def start_alerts(notify=None):
         pass
 
 
+def new_token():
+    """로컬 서버 접근 토큰 (2026-12-12 검토 P1: 같은 기기의 다른 앱 · 웹 페이지가 API 를 부르지 못하게)."""
+    return secrets.token_urlsafe(24)
+
+
 def serve(port):
-    """창 없이 같은 화면을 브라우저로 여는 로컬 서버 (127.0.0.1 만)."""
+    """창 없이 같은 화면을 브라우저로 여는 로컬 서버 (127.0.0.1 만). 토큰이 붙은 주소로만 API 를 쓸 수 있다."""
     start_alerts()
-    make_server(port).serve_forever()
+    tok = new_token()
+    srv = make_server(port, tok)
+    print("StockFlowMonitor: http://127.0.0.1:%d/index.html#t=%s" % (srv.server_address[1], tok), flush=True)
+    srv.serve_forever()
 
 
-def make_server(port):
-    """로컬 서버 객체 (port 0 = 빈 포트를 고름, 안드로이드 앱이 씀)."""
+def make_server(port, token=None):
+    """로컬 서버 객체 (port 0 = 빈 포트를 고름, 안드로이드 앱이 씀).
+    token 을 주면 API (POST) 는 머리글 X-SFM-Token 이 같을 때만 답하고, 아니면 403.
+    화면 파일 (GET) 은 비밀이 없어 토큰 없이 준다."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     api = Api()
     types = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
@@ -521,6 +530,8 @@ def make_server(port):
                 self._send(200, f.read(), types.get(os.path.splitext(path)[1], "application/octet-stream"))
 
         def do_POST(self):
+            if token and not hmac.compare_digest(self.headers.get("X-SFM-Token") or "", token):
+                return self._send(403, b'{"ok": false, "error": "forbidden"}', "application/json")
             name = self.path.strip("/").split("/")[-1]
             n = int(self.headers.get("Content-Length") or 0)
             args = json.loads(self.rfile.read(n) or b"[]")
