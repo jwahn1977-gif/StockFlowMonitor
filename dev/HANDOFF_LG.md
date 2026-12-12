@@ -15,6 +15,8 @@ LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 �
 |---|---|---|
 | Python v0.9.10 (2026-12-12 LG) | LG `release\StockFlowMonitor_v0.9.10.apk` (21.4 MB) | 21 |
 | Rust 0.9.10-RS (2026-12-12 LG) | LG `release\StockFlowMonitorRS_v0.9.10-RS.apk` (10.5 MB) + `release\StockFlowMonitorRS\` PC exe | 9010 |
+| Python v0.9.11 (2026-12-12 LG, 검토 고침) | LG `release\StockFlowMonitor_v0.9.11.apk` (21.4 MB) | 22 |
+| Rust 0.9.11-RS (2026-12-12 LG, 검토 고침) | LG `release\StockFlowMonitorRS_v0.9.11-RS.apk` (10.5 MB), PC exe 는 0.9.10 그대로 (다음 배포) | 9011 |
 | (옛 PC) Python v0.9.9 · Rust 0.9.9-RS | 옛 PC `release\` | 20 · 9009 |
 두 APK 모두 공용 서명 키 (인증서 SHA-256 `3f012bd9…`) 로 서명됨 → 휴대폰 옛 앱 위에 업데이트.
 변경 내역: Python 판 `dev\NEXT_RELEASE.md` (0.9.2 ~ 0.9.9).
@@ -76,3 +78,4 @@ Python 판 안드로이드: `dev\android\local.properties` 가 저장소에 없�
 - Rust 판 v0.9.9 상단 메뉴가 휴대폰 상태 표시줄과 겹치던 것: 고쳤으나 실제 휴대폰 확인 전 (`MainActivity.kt` insets).
 
 - (2026-12-12 오후) 검토 높음 · 중간 고침 (P1~P7 · R1 · R2 · R5 · R8) - 자세히 dev\REVIEW_20261212.md '고친 것'. 빌드는 다음 배포 (NEXT_RELEASE 0.9.11).
+- (2026-12-12 15:43) v0.9.11 APK 두 판 만듦 (versionCode 22 · 9011, 서명 키 SHA-256 3f012bd9… v0.9.10 과 같음 → 덮어 설치). 주의: Git Bash sed -i 가 CRLF bat 를 LF 로 바꾸면 cmd 가 한글 줄을 잘못 읽어 실패 → bat 는 CRLF 유지.
