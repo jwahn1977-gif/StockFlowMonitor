@@ -11,10 +11,12 @@ LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 �
 두 PC (옛 PC RAONX-JWAHN360 · LG) 에서 모두 고칠 수 있다 — **고치기 전에 `git pull`, 끝나면 `git push`**, 한 번에 한 곳에서만 고친다. versionCode 는 받은 값에서 하나씩 올린다.
 
 ## 지금 판
-| 판 | 결과물 (옛 PC 에만 있음, 저장소에 없음) | versionCode |
+| 판 | 결과물 (저장소에 없음, 만든 PC 에만) | versionCode |
 |---|---|---|
-| Python v0.9.9 | `release\StockFlowMonitor_v0.9.9.apk` | 20 |
-| Rust 0.9.9-RS | `release\StockFlowMonitorRS_v0.9.9-RS.apk` + PC exe | 9009 |
+| Python v0.9.10 (2026-12-12 LG) | LG `release\StockFlowMonitor_v0.9.10.apk` (21.4 MB) | 21 |
+| Rust 0.9.10-RS (2026-12-12 LG) | LG `release\StockFlowMonitorRS_v0.9.10-RS.apk` (10.5 MB) + `release\StockFlowMonitorRS\` PC exe | 9010 |
+| (옛 PC) Python v0.9.9 · Rust 0.9.9-RS | 옛 PC `release\` | 20 · 9009 |
+두 APK 모두 공용 서명 키 (인증서 SHA-256 `3f012bd9…`) 로 서명됨 → 휴대폰 옛 앱 위에 업데이트.
 변경 내역: Python 판 `dev\NEXT_RELEASE.md` (0.9.2 ~ 0.9.9).
 
 ## 저장소에 없는 것 (사용자 결정 2026-12-12 10:30)
@@ -57,7 +59,15 @@ Python 판 안드로이드: `dev\android\local.properties` 가 저장소에 없�
 - 작은 고침은 세션을 나누지 말고 한 세션에서 (나눴더니 고치는 시간보다 오래 걸렸음).
 - 두 판의 화면 `bin\ui\index.html` · `chart.js` 는 같아야 한다 — 한쪽을 고치면 다른 쪽에 복사.
 
-## 다음에 할 것 (사용자가 고를 것, 2026-12-11 요청 "코드 다시 검토해서 알려주고, 실시간 체결, 5호가, 10호가창 추가해줘")
+## 2026-12-12 LG 세션에서 한 것 (v0.9.10)
+- LG 도구: `D:` 여유 3 GB 라 `C:\tools` 에 설치 (Gradle 8.10.2 · Rust 1.100.1 + aarch64 · Android SDK build-tools 35 · NDK 28.2 · JDK `jdk-21.0.13+9` · VS Build Tools MSVC 14.44).
+  빌드 때 `set SFM_TOOLS=C:\tools` (Rust APK 는 `SFM_KEYSTORE=<Python 판>\config\android_keystore\keystore.properties` 도). 배치는 JDK 를 `jdk-21*` 폴더에서 찾게 고침 (SFM_JDK 로 바꿀 수 있음).
+- [현재가] 체결 (1 분 단위) 칸 = 다음 금융 `trades_1m` (두 판, 실제 응답 3 종목 × 30 줄 값 같음) · [5 호가 | 10 호가] 단추 (10 호가 공개 출처 없음 → '자료 없음' 안내).
+- 두 판 `index.html` 같게 맞춤 (Tauri 연결 3 줄을 Python 판에도). Python 시험 46 개 통과 (pytest 는 `pip install --user pytest`, `python -I` 로는 안 보임).
+- 코드 검토 30 건 (Python 15 · Rust 15, 높음 1 = 휴대폰 앱 안 서버 인증 없음) → `dev\REVIEW_20261212.md`. **아직 안 고침 — 사용자가 고를 것.**
+- 휴대폰 확인 전: 두 APK 설치 뒤 [현재가] 체결 칸 · 호가 단추, Rust 판 상단 메뉴 · 상태 표시줄 겹침 (`MainActivity.kt` insets, 코드 검토로는 맞음).
+
+## (지난) 다음에 할 것 (2026-12-11 요청 — 위 '가' 안을 2026-12-12 에 함 "코드 다시 검토해서 알려주고, 실시간 체결, 5호가, 10호가창 추가해줘")
 조사 결과 (2026-12-11 18:42 삼성전자로 실측):
 - 5 호가: 이미 있음 — `bin\sfm_news.py` `quote_board` (네이버 `m.stock.naver.com/api/stock/<코드>/askingPrice`, 5 단계만 줌), 화면 [현재가] 호가창, 장중 7 초.
 - 10 호가: 공개 출처 못 찾음 (네이버 모바일 · PC, 다음 금융 주소 7 개 시험 — 5 단계 또는 404).

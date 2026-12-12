@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sfm_core as core
 
-VERSION = "0.9.9"
+VERSION = "0.9.10"
 UI_DIR = os.environ.get("SFM_UI") or os.path.join(HERE, "ui")   # 안드로이드는 앱이 풀어 둔 화면 폴더 (SFM_UI)
 _lock = threading.Lock()
 
@@ -340,6 +340,9 @@ class Api:
 
     def quote_board(self, code):
         return self._news("quote_board", code)
+
+    def trades_1m(self, code, n=30):                       # 1 분 단위 체결 (다음 금융, 2026-12-12)
+        return self._news("trades_1m", code, n)
 
     # ---- 매매동향 · 시장 동향 (sfm_market: 네이버 증권 공개 자료)
     def _mk(self, fn, *a):

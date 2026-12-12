@@ -16,12 +16,12 @@ _CACHE = {}
 MARKET_CATS = {"mainnews": "주요 뉴스", "flashnews": "속보", "ranknews": "많이 본 뉴스"}
 
 
-def _get(url, ttl=60, timeout=12):
+def _get(url, ttl=60, timeout=12, headers=None):          # headers = 덧붙일 머리글 (다음 금융 Referer 등, 2026-12-12)
     now = time.time()
     hit = _CACHE.get(url)
     if hit and now - hit[0] < ttl:
         return hit[1]
-    req = urllib.request.Request(url, headers=UA)
+    req = urllib.request.Request(url, headers=dict(UA, **(headers or {})))
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read().decode("utf-8"))
     _CACHE[url] = (now, data)
@@ -163,3 +163,37 @@ def _board_extra(c, integ, ask, rt):
     mid = {"price": _int(mi.get("price")), "sell": _int(mi.get("sellCount")), "buy": _int(mi.get("buyCount"))} if mi.get("price") else None
     return {"upper": up, "lower": dn, "tick": tick_size(krx["price"] if krx else prev or 1, etf), "etf": etf,
             "krx": krx, "nxt": nxt, "mid": mid, "levels": max(len((ask or {}).get("sellInfo") or []), len((ask or {}).get("buyInfos") or []))}
+
+
+# ---- 1 분 단위 체결 (2026-12-12 v0.9.10) - 건별 (틱) 체결은 공개 출처가 없어 (2026-12-11 조사: 네이버 · 다음 404 · 410) 1 분 단위만
+DAUM_TIMES = "https://finance.daum.net/api/quote/A%s/times?symbolCode=A%s&page=1&perPage=%d&pagination=true"
+
+
+def _flt(x):
+    try:
+        return float(str(x).replace(",", ""))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _hm(s):
+    """'19:59:00' · '2026-12-11 19:59:00' → '19:59' (없으면 '')"""
+    m = re.search(r"(\d{1,2}):(\d{2})", str(s or ""))
+    return "%02d:%s" % (int(m.group(1)), m.group(2)) if m else ""
+
+
+def trades_1m(code, n=30):
+    """1 분 단위 체결 (다음 금융 공개 자료, 키 필요 없음, 최근 것이 먼저): 시각 · 그 분 마지막 체결가 · 전일 대비 (원 · %) ·
+    그 1 분 거래량 · 거래대금 · 누적 거래량. 09:00 ~ 15:30 밖의 시각은 NXT (넥스트레이드) 시간대라 nxt = True."""
+    c = urllib.parse.quote(code)
+    n = max(1, min(_int(n) or 30, 100))
+    raw = _get(DAUM_TIMES % (c, c, n), ttl=15, headers={"Referer": "https://finance.daum.net/quotes/A%s" % c})
+    rows = []
+    for r in (raw or {}).get("data") or []:
+        t = _hm(r.get("tradeTime") or r.get("date"))
+        hm = _int(t.replace(":", ""))
+        rows.append({"time": t, "date": str(r.get("date") or "")[:10], "price": _int(r.get("tradePrice")),
+                     "change": _int(r.get("changePrice")), "rate": _flt(r.get("changeRate")) * 100, "dir": str(r.get("change") or ""),
+                     "vol": _int(r.get("periodTradeVolume")), "amt": _int(r.get("periodTradePrice")),
+                     "acc": _int(r.get("accTradeVolume")), "nxt": bool(t) and not 900 <= hm <= 1530})
+    return {"code": code, "items": rows, "total": _int((raw or {}).get("totalCount")), "time": time.strftime("%H:%M:%S")}
