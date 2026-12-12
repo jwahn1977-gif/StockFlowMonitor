@@ -12,10 +12,18 @@ LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 �
 | Rust 0.9.9-RS | `release\StockFlowMonitorRS_v0.9.9-RS.apk` + PC exe | 9009 |
 변경 내역: Python 판 `dev\NEXT_RELEASE.md` (0.9.2 ~ 0.9.9).
 
-## 저장소에 없는 것 (직접 옮김)
-- `config\` — **APK 서명 키 `config\android_keystore\`** (keystore + keystore.properties), 계좌 기록 `portfolio.json`, 관심 종목 `settings.json`, 그림 `drawings\`. USB 로 같은 자리에 복사. 키를 잃으면 휴대폰의 기존 앱 위에 업데이트 설치가 안 된다. 비밀번호를 화면 · 로그에 찍지 말 것.
-- Rust 판 서명은 `SFM_KEYSTORE` (keystore.properties 경로) 로 정한다 — 보통 Python 판 `config\android_keystore\keystore.properties`.
+## 저장소에 없는 것 — 옮기지 않음 (사용자 결정 2026-12-12 10:30)
+- `config\` (서명 키 · 관심 종목 · 그림) 는 **옮기지 않는다.** 휴대폰은 시험만 했고 남길 자료가 없음, 계좌 기록도 없음.
+  → **LG 에서 새 서명 키를 만든다** (아래). 휴대폰의 옛 앱 두 개 (StockFlowMonitor · StockFlowMonitor RS) 는 서명이 달라 업데이트가 안 되므로 **한 번 지우고 새로 설치**하라고 사용자에게 알린다.
 - `data\` · `release\` · `work\` · `send\` — 다시 만들 수 있거나 옛 결과물.
+
+## 새 서명 키 만들기 (LG, 처음 한 번)
+- 키가 없으면 Python 판 gradle 은 서명 없는 APK, Rust 판 `build_apk.bat` 은 서명을 건너뛴다 — 둘 다 휴대폰에 안 깔림.
+- `StockFlowMonitor\config\android_keystore\` 를 만들고, JDK 의 `keytool` 로 `stockflow.jks` 를 만든다 (RSA 2048, 유효 10000 일, 별칭 예 `stockflow`).
+  비밀번호는 **사용자가 직접 정해 입력**하게 하고 (Claude 가 정하지 않음), 화면 · 로그 · 이 파일 · 커밋에 쓰지 않는다.
+- 같은 폴더에 `keystore.properties` (키: `storeFile=stockflow.jks` · `storePassword` · `keyAlias` · `keyPassword`) — Python 판 `dev\android\app\build.gradle` 이 이 파일을 읽는다.
+- Rust 판은 `SFM_KEYSTORE` 를 이 `keystore.properties` 전체 경로로 정하고 `dev\build_apk.bat` 을 돌린다.
+- `config\` 는 `.gitignore` 에 있어 올라가지 않는다. 키 파일은 LG 안에서 따로 백업해 두라고 알린다 (잃으면 다시 '지우고 새로 설치').
 
 ## LG 노트북에 깔 도구 (옛 PC 기준 판)
 | 도구 | 판 | 옛 PC 위치 |
