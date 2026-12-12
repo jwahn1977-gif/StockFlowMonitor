@@ -1,0 +1,15 @@
+# StockFlowMonitor (Python 판) — GitHub 에 올리지 않는 것
+# 개인 자료 · 비밀 (서명 키 · 계좌 기록 · 관심 종목 설정 · 그림)
+config/
+data/
+# 결과물 · 임시 · 보낸 자료 (크고 다시 만들 수 있음)
+work/
+release/
+send/
+# 빌드 중간물 · 이 PC 경로
+dev/android/app/build/
+dev/android/.gradle/
+dev/android/local.properties
+*.lnk
+__pycache__/
+*.pyc

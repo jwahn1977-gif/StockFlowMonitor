@@ -1,0 +1,268 @@
+# -*- coding: utf-8 -*-
+"""알림 · 예약 매매 (조건 주문표) 감시 엔진 — PC 판과 안드로이드 앱이 같이 쓴다.
+
+규칙 (config/alerts.json 의 rules):
+  kind  price_ge 가격 이상 · price_le 가격 이하 · chg_ge 등락률 이상 (%) · chg_le 등락률 이하 (%)
+        vol_ge 거래량 배율 이상 (당일 누적 ÷ 20 일 평균) · favg_up 외인평단 위로 돌파 · favg_dn 외인평단 아래로 이탈
+  order 예약 매매일 때 {side: buy|sell, qty, price} — 조건이 맞으면 '주문할 때' 라고 알리기만 한다 (실제 주문은 하지 않음)
+  repeat once (한 번 알리고 끔) · daily (하루 한 번)
+감시: 장중 (평일 09:00 ~ 15:30, 한국 시각) 30 초마다 네이버 금융 실시간 시세로 확인. 알린 것은 events 에 남는다.
+알림 보내기는 NOTIFY(title, body) — PC 판 = Windows 알림, 안드로이드 = 휴대폰 알림 (sfm_app · sfm_android 가 끼움).
+"""
+import datetime
+import json
+import os
+import threading
+import time
+import urllib.request
+import uuid
+
+import sfm_core as core
+
+RT = "https://polling.finance.naver.com/api/realtime/domestic/stock/%s"
+KINDS = {"price_ge": "가격 이상", "price_le": "가격 이하", "chg_ge": "등락률 이상 (%)", "chg_le": "등락률 이하 (%)",
+         "vol_ge": "거래량 배율 이상 (20 일 평균 대비)", "favg_up": "외인평단 위로 돌파", "favg_dn": "외인평단 아래로 이탈"}
+NOTIFY = None                       # 함수 (title, body) — 바깥에서 끼움
+INTERVAL = 30
+_lock = threading.RLock()
+_thread = None
+_state = {"last_check": "", "market": "", "error": "", "next": ""}
+_KST = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def _path():
+    return os.path.join(core.ROOT, "config", "alerts.json")
+
+
+def load():
+    try:
+        with open(_path(), encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    d.setdefault("rules", [])
+    d.setdefault("events", [])
+    d.setdefault("enabled", True)
+    return d
+
+
+def save(d):
+    os.makedirs(os.path.dirname(_path()), exist_ok=True)
+    d["events"] = d.get("events", [])[-300:]
+    tmp = _path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, _path())
+
+
+def _num(x):
+    try:
+        return float(str(x).replace(",", "").replace("%", "").strip())
+    except Exception:
+        return None
+
+
+def rule_save(r):
+    """새 규칙 (id 없음) 또는 고침. 반환: 저장된 규칙"""
+    code = "".join(ch for ch in str(r.get("code", "")).upper() if ch.isalnum())[:6]
+    if not core.is_kr(code):
+        raise ValueError("국내 6 자리 종목 코드만 감시할 수 있습니다 (예: 005930).")
+    kind = r.get("kind")
+    if kind not in KINDS:
+        raise ValueError("알림 조건을 골라 주세요.")
+    val = _num(r.get("value"))
+    if kind in ("favg_up", "favg_dn"):
+        val = None                                  # 외인평단 돌파 · 이탈은 값이 필요 없음
+    elif val is None:
+        raise ValueError("조건 값을 숫자로 넣어 주세요.")
+    order = None
+    if r.get("order"):
+        o = r["order"]
+        side = o.get("side") if o.get("side") in ("buy", "sell") else None
+        qty = _num(o.get("qty"))
+        if not side or not qty or qty <= 0:
+            raise ValueError("예약 매매는 매수 / 매도와 수량을 넣어 주세요.")
+        order = {"side": side, "qty": int(qty), "price": _num(o.get("price")) or None}
+    with _lock:
+        d = load()
+        old = next((x for x in d["rules"] if x["id"] == r.get("id")), None)
+        new = {"id": r.get("id") or uuid.uuid4().hex[:10], "code": code, "name": str(r.get("name") or code)[:40],
+               "kind": kind, "value": val, "order": order, "repeat": "daily" if r.get("repeat") == "daily" else "once",
+               "enabled": bool(r.get("enabled", True)), "memo": str(r.get("memo") or "")[:100],
+               "created": (old or {}).get("created") or time.strftime("%Y-%m-%d %H:%M"),
+               "fired": (old or {}).get("fired") if old and old.get("kind") == kind and old.get("value") == val else None,
+               "side": None}
+        if old:
+            d["rules"][d["rules"].index(old)] = new
+        else:
+            d["rules"].append(new)
+        save(d)
+    return new
+
+
+def rule_del(rid):
+    with _lock:
+        d = load()
+        d["rules"] = [x for x in d["rules"] if x["id"] != rid]
+        save(d)
+    return True
+
+
+def rule_toggle(rid, on):
+    with _lock:
+        d = load()
+        for x in d["rules"]:
+            if x["id"] == rid:
+                x["enabled"] = bool(on)
+                if on:
+                    x["fired"] = None
+        save(d)
+    return True
+
+
+def set_enabled(on):
+    with _lock:
+        d = load()
+        d["enabled"] = bool(on)
+        save(d)
+    return True
+
+
+def quotes(codes):
+    """실시간 시세 {code: {price, ratio, vol, market}} (한 번에 여러 종목)"""
+    out = {}
+    codes = sorted(set(codes))
+    for i in range(0, len(codes), 40):
+        req = urllib.request.Request(RT % ",".join(codes[i:i + 40]), headers=core.UA)
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        for x in data.get("datas") or []:
+            out[x.get("itemCode")] = {"price": _num(x.get("closePrice")), "ratio": _num(x.get("fluctuationsRatio")),
+                                      "vol": _num(x.get("accumulatedTradingVolume")), "market": x.get("marketStatus", ""),
+                                      "name": x.get("stockName", "")}
+    return out
+
+
+def _daily(code):
+    """외인평단 · 20 일 평균 거래량 (일봉 분석 결과, 10 분 캐시)"""
+    try:
+        S = core.run(code, cache_sec=600)["series"]
+        fa = [v for v in S.get("f_avg") or [] if v is not None]
+        vm = [v for v in S.get("vma") or [] if v is not None]
+        return (fa[-1] if fa else None), (vm[-1] if vm else None)
+    except Exception:
+        return None, None
+
+
+def market_open(now=None):
+    n = now or datetime.datetime.now(_KST)
+    return n.weekday() < 5 and (9, 0) <= (n.hour, n.minute) <= (15, 30)
+
+
+def _text(r, q):
+    nm = r.get("name") or r["code"]
+    px = "{:,.0f}".format(q["price"]) if q.get("price") is not None else "-"
+    cond = KINDS[r["kind"]] + ("" if r["value"] is None else " %s" % ("{:,.2f}".format(r["value"]).rstrip("0").rstrip(".")))
+    if r.get("order"):
+        o = r["order"]
+        title = "예약 %s 조건 도달: %s" % ("매수" if o["side"] == "buy" else "매도", nm)
+        body = "현재가 %s · 조건 %s → %d주 %s%s. 증권사 앱에서 직접 주문하세요." % (
+            px, cond, o["qty"], "매수" if o["side"] == "buy" else "매도",
+            (" (희망가 {:,.0f})".format(o["price"]) if o.get("price") else ""))
+    else:
+        title = "알림: %s" % nm
+        body = "현재가 %s (%+.2f%%) · %s" % (px, q.get("ratio") or 0, cond)
+    if r.get("memo"):
+        body += " · " + r["memo"]
+    return title, body
+
+
+def check(force=False):
+    """한 번 확인. 반환: 이번에 울린 알림 목록"""
+    with _lock:
+        d = load()
+        rules = [r for r in d["rules"] if r.get("enabled")]
+    if not rules or (not d.get("enabled") and not force):
+        return []
+    q = quotes([r["code"] for r in rules])
+    today = time.strftime("%Y-%m-%d")
+    fired = []
+    daily = {}
+    for r in rules:
+        x = q.get(r["code"])
+        if not x or x.get("price") is None:
+            continue
+        if r.get("fired") and (r["repeat"] == "once" or r["fired"][:10] == today):
+            continue
+        k, v, hit = r["kind"], r.get("value"), False
+        if k == "price_ge":
+            hit = x["price"] >= v
+        elif k == "price_le":
+            hit = x["price"] <= v
+        elif k == "chg_ge":
+            hit = (x["ratio"] or 0) >= v
+        elif k == "chg_le":
+            hit = (x["ratio"] or 0) <= v
+        else:
+            if r["code"] not in daily:
+                daily[r["code"]] = _daily(r["code"])
+            fa, vma = daily[r["code"]]
+            if k == "vol_ge":
+                hit = bool(vma) and (x["vol"] or 0) / vma >= v
+            elif fa:
+                side = "up" if x["price"] >= fa else "dn"
+                prev = r.get("side")
+                r["side"] = side
+                hit = prev is not None and prev != side and side == ("up" if k == "favg_up" else "dn")
+        if hit:
+            title, body = _text(r, x)
+            ev = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "id": r["id"], "code": r["code"], "title": title, "body": body,
+                  "order": bool(r.get("order"))}
+            fired.append(ev)
+            r["fired"] = ev["time"]
+    with _lock:                                          # 상태 (fired · side) 만 되써 넣기 (그 사이 고친 규칙은 살림)
+        d = load()
+        cur = {r["id"]: r for r in rules}
+        for r in d["rules"]:
+            if r["id"] in cur:
+                r["fired"], r["side"] = cur[r["id"]].get("fired"), cur[r["id"]].get("side")
+                if r["fired"] and r["repeat"] == "once" and any(e["id"] == r["id"] for e in fired):
+                    r["enabled"] = False
+        d["events"].extend(fired)
+        save(d)
+    for ev in fired:
+        if NOTIFY:
+            try:
+                NOTIFY(ev["title"], ev["body"])
+            except Exception:
+                pass
+    return fired
+
+
+def status():
+    d = load()
+    return {"rules": d["rules"], "events": d["events"][-100:][::-1], "enabled": d.get("enabled", True), "kinds": KINDS,
+            "state": dict(_state), "open": market_open(), "interval": INTERVAL}
+
+
+def _loop():
+    while True:
+        n = datetime.datetime.now(_KST)
+        try:
+            if market_open(n):
+                check()
+                _state.update(last_check=n.strftime("%H:%M:%S"), market="open", error="")
+            else:
+                _state.update(market="closed")
+        except Exception as e:
+            _state["error"] = "%s: %s" % (type(e).__name__, e)
+        time.sleep(INTERVAL)
+
+
+def start():
+    """감시 스레드 시작 (한 번만)"""
+    global _thread
+    if _thread is None:
+        _thread = threading.Thread(target=_loop, name="sfm_alert", daemon=True)
+        _thread.start()
+    return True

@@ -1,0 +1,70 @@
+// StockFlowMonitor 안드로이드 판: PC 판과 같은 bin 폴더 파이썬 코드를 Chaquopy 로 앱 안에서 돌리고,
+// 화면 (bin/ui) 은 WebView 가 휴대폰 안 로컬 서버 (127.0.0.1) 에서 연다.
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+def PROG = file("../../..")                       // StockFlowMonitor 폴더
+def ksProps = new Properties()
+def ksFile = new File(PROG, "config/android_keystore/keystore.properties")
+if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+
+android {
+    namespace "kr.raonx.stockflow"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "kr.raonx.stockflow"
+        minSdk 26
+        targetSdk 35
+        versionCode 20
+        versionName "0.9.9"
+        ndk { abiFilters "arm64-v8a" }
+    }
+    signingConfigs {
+        release {
+            if (ksFile.exists()) {
+                storeFile new File(ksFile.parentFile, ksProps["storeFile"])
+                storePassword ksProps["storePassword"]
+                keyAlias ksProps["keyAlias"]
+                keyPassword ksProps["keyPassword"]
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main { assets.srcDirs += ["$buildDir/sfmassets"] }
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        pyc { src = false }                       // PC 에 같은 판 파이썬이 없어도 빌드되게
+    }
+    sourceSets {
+        main { srcDir new File(PROG, "bin") }
+    }
+}
+
+// 화면 파일 (bin/ui) · 증권사 수수료 표 (library) 를 앱 assets 로 복사
+tasks.register("sfmAssets", Sync) {
+    from(new File(PROG, "bin/ui")) { into "ui" }
+    from(new File(PROG, "library")) { into "library" }
+    into "$buildDir/sfmassets"
+}
+preBuild.dependsOn "sfmAssets"
+
+dependencies {
+}

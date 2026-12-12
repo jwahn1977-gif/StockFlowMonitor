@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘: 봉 3개 + 상승선 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#3B82F6" android:pathData="M34,52h8v22h-8z" />
+    <path android:fillColor="#E5484D" android:pathData="M50,42h8v32h-8z" />
+    <path android:fillColor="#E5484D" android:pathData="M66,34h8v40h-8z" />
+    <path android:strokeColor="#FACC15" android:strokeWidth="4" android:fillColor="#00000000"
+        android:pathData="M30,64L46,50L60,54L78,32" />
+</vector>

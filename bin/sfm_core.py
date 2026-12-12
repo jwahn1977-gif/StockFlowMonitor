@@ -1,0 +1,468 @@
+# -*- coding: utf-8 -*-
+"""StockFlowMonitor 계산 모듈 - 자료 수집 · 투자자별 매수평단 · 거래량 / 자금 흐름 지표 · 타점 · 백테스트.
+
+파이썬 기본 라이브러리만 쓴다. 자료 출처: 네이버 금융 (일봉 · 투자자별 순매수 수량).
+평단은 '순매수량 x 종가' 로 만든 추정값이다 (실제 체결 단가가 아니다).
+"""
+import json
+import os
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.environ.get("SFM_ROOT") or (os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(HERE))   # exe 는 자기 폴더 기준, 안드로이드는 앱 저장소 (SFM_ROOT)
+DATA_DIR = os.path.join(ROOT, "data")
+CONFIG_PATH = os.path.join(ROOT, "config", "settings.json")
+UA = {"User-Agent": "Mozilla/5.0"}
+
+DEFAULT_SETTINGS = {
+    "start": "20260601",
+    "stocks": [
+        {"code": "005930", "name": "삼성전자"},
+        {"code": "000660", "name": "SK하이닉스"},
+        {"code": "006400", "name": "삼성SDI"},
+        {"code": "034020", "name": "두산에너빌리티"},
+        {"code": "066570", "name": "LG전자"},
+    ],
+    "rule": {
+        "flat_days": 1,        # 평단이 이 일수 이상 멈춰 있다가 다시 오르면 '평단 상승 시작'
+        "near_pct": 2.0,       # 종가가 평단 아래 이 % 안이면 '평단 부근' 으로 본다
+        "vol_window": 20,      # 거래량 평균 기간
+        "vol_mult": 1.2,       # 거래량 배율이 이 값 이상이면 거래량 확인
+        "flow_days": 5,        # 외국인 순매수 금액 누적 기간
+        "mfi_days": 14,
+        "exit_pct": 0.0,       # 종가가 평단보다 이 % 넘게 아래면 손절
+        "min_score": 0,        # 백테스트에서 확인 조건이 이 개수 이상인 매수 신호만 쓴다
+    },
+}
+
+
+def _hold(x):
+    """외국인 보유 비율 (%) 글자 → 숫자, 없으면 None."""
+    try:
+        return round(float(str(x).replace("%", "").replace(",", "")), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_kr(code):
+    """국내 종목 코드 (6 자리, 숫자로 시작) 인가 - 미국 종목은 AAPL.O 꼴."""
+    c = str(code)
+    return len(c) == 6 and c[0].isdigit()
+
+
+def load_settings():
+    s = json.loads(json.dumps(DEFAULT_SETTINGS))
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                u = json.load(f)
+            for k, v in u.items():
+                if k == "rule":
+                    s["rule"].update(v)
+                else:
+                    s[k] = v
+        except Exception:
+            pass
+    return s
+
+
+def save_settings(s):
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(s, f, ensure_ascii=False, indent=1)
+
+
+# ---------------------------------------------------------------- 자료 수집
+def _get(url, timeout=15):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def _num(s):
+    s = str(s).replace(",", "").replace("+", "").strip()
+    if s in ("", "-"):
+        return 0
+    return int(float(s))
+
+
+def fetch_ohlcv(code, start, end):
+    """일봉 [날짜, 시가, 고가, 저가, 종가, 거래량]."""
+    url = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1"
+           "&startTime=%s&endTime=%s&timeframe=day" % (code, start, end))
+    txt = _get(url).strip().replace("'", '"')
+    rows = json.loads(txt)
+    out = {}
+    for r in rows[1:]:
+        d = str(r[0])
+        out[d] = {"date": d, "open": int(r[1]), "high": int(r[2]), "low": int(r[3]),
+                  "close": int(r[4]), "volume": int(r[5])}
+    return out
+
+
+PERIOD_YEARS = {"day": 3, "week": 10, "month": 20}   # 일봉 3 년 (일반 차트) · 주봉 10 년 (약 520 봉) · 월봉 20 년 (240 봉)
+
+
+def fetch_period(code, unit="week", start=None, end=None):
+    """일봉 · 주봉 · 월봉 [날짜, 시가, 고가, 저가, 종가, 거래량] (수정주가). 날짜 = 그 날 · 그 주 · 그 달의 마지막 거래일.
+    네이버 siseJson timeframe=week · month. 일봉을 같은 주 · 달로 묶은 값과 같다 (tests/test_period.py)."""
+    if unit not in PERIOD_YEARS:
+        raise ValueError("unit 은 day · week · month: %s" % unit)
+    end = end or time.strftime("%Y%m%d")
+    start = start or "%04d0101" % (int(end[:4]) - PERIOD_YEARS[unit])
+    url = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1"
+           "&startTime=%s&endTime=%s&timeframe=%s" % (code, start, end, unit))
+    rows = json.loads(_get(url).strip().replace("'", '"'))
+    return [{"date": str(r[0]), "open": int(r[1]), "high": int(r[2]), "low": int(r[3]), "close": int(r[4]),
+             "volume": int(r[5])} for r in rows[1:]]
+
+
+def period_key(date, unit):
+    """일봉 날짜 (YYYYMMDD) → 묶을 열쇠: week = 그 주 월요일, month = YYYYMM."""
+    if unit == "month":
+        return date[:6]
+    import datetime as _dt
+    d = _dt.date(int(date[:4]), int(date[4:6]), int(date[6:8]))
+    return (d - _dt.timedelta(days=d.weekday())).strftime("%Y%m%d")
+
+
+def aggregate_rows(rows, unit):
+    """일봉 목록을 주 · 달로 묶는다 (날짜 = 묶음의 마지막 거래일). 거래 정지일처럼 시가 · 고가 · 저가가 0 인 날은
+    종가 · 거래량만 쓴다 (네이버 주 · 월봉과 같은 규칙)."""
+    out, idx = [], {}
+    for r in sorted(rows, key=lambda x: x["date"]):
+        k = period_key(r["date"], unit)
+        o, h, l = r["open"], r["high"], r["low"]
+        if k not in idx:
+            idx[k] = len(out)
+            out.append({"date": r["date"], "open": o or r["close"], "high": h or r["close"], "low": l or r["close"],
+                        "close": r["close"], "volume": r["volume"]})
+            continue
+        x = out[idx[k]]
+        x["date"] = r["date"]
+        if h:
+            x["high"] = max(x["high"], h)
+        if l:
+            x["low"] = min(x["low"], l)
+        x["close"] = r["close"]
+        x["volume"] += r["volume"]
+    return out
+
+
+def period_rows(code, unit="week", use_cache_sec=600):
+    """주봉 · 월봉을 받아 data\\<code>_<unit>.json 에 둔다 (최근에 받은 것이 있으면 그것)."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    path = os.path.join(DATA_DIR, "%s_%s.json" % (code, unit))
+    if use_cache_sec and os.path.exists(path) and time.time() - os.path.getmtime(path) < use_cache_sec:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    try:
+        rows = fetch_period(code, unit)
+    except Exception:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            d["stale"] = True
+            return d
+        raise
+    data = {"code": code, "unit": unit, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return data
+
+
+def fetch_investor(code, start):
+    """투자자별 순매수 수량 (외국인 · 기관 · 개인), 최신부터 start 까지 거슬러 받는다."""
+    out = {}
+    cursor = ""
+    for _ in range(80):
+        url = "https://m.stock.naver.com/api/stock/%s/trend?pageSize=60" % code
+        if cursor:
+            url += "&bizdate=" + cursor
+        rows = json.loads(_get(url))
+        if not rows:
+            break
+        for r in rows:
+            out[r["bizdate"]] = {
+                "frgn": _num(r.get("foreignerPureBuyQuant")),
+                "inst": _num(r.get("organPureBuyQuant")),
+                "indiv": _num(r.get("individualPureBuyQuant")),
+                "hold": str(r.get("foreignerHoldRatio", "")).replace("%", ""),
+            }
+        last = rows[-1]["bizdate"]
+        if last <= start or last == cursor:
+            break
+        cursor = last
+        time.sleep(0.15)
+    return out
+
+
+def fetch_rows(code, start, use_cache_sec=600):
+    """종목 일별 자료를 받아 data\\<code>.json 에 둔다. 최근에 받은 것이 있으면 그것을 쓴다."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    path = os.path.join(DATA_DIR, "%s_%s.json" % (code, start))
+    if use_cache_sec and os.path.exists(path) and time.time() - os.path.getmtime(path) < use_cache_sec:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    end = time.strftime("%Y%m%d")
+    try:
+        px = fetch_ohlcv(code, start, end)
+        inv = fetch_investor(code, start)
+    except Exception:
+        if os.path.exists(path):          # 접속 실패 - 이전에 받은 자료
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            d["stale"] = True
+            return d
+        raise
+    rows = []
+    for d in sorted(px):
+        if d < start:
+            continue
+        r = dict(px[d])
+        i = inv.get(d)
+        r["has_flow"] = i is not None
+        r.update(i or {"frgn": 0, "inst": 0, "indiv": 0, "hold": ""})
+        rows.append(r)
+    data = {"code": code, "start": start, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return data
+
+
+# ---------------------------------------------------------------- 매수평단
+def avg_cost_series(prices, nets):
+    """누적 순매수 보유량 Q 와 가중평균 단가.
+
+    순매수한 날: 평단 = (평단 x Q + 종가 x 순매수량) / (Q + 순매수량)
+    순매도한 날: 평단 그대로, Q 만 줄어든다. Q 가 0 이하가 되면 0 으로 두고 다음 순매수에서 새로 시작한다.
+    돌려주는 값: (평단 목록 - 아직 없으면 None, Q 목록)
+    """
+    avg, q = None, 0.0
+    out_a, out_q = [], []
+    for p, n in zip(prices, nets):
+        if n > 0:
+            if q <= 0 or avg is None:
+                avg, q = float(p), float(n)
+            else:
+                avg = (avg * q + p * n) / (q + n)
+                q += n
+        elif n < 0:
+            q = max(0.0, q + n)
+        out_a.append(avg)
+        out_q.append(q)
+    return out_a, out_q
+
+
+# ---------------------------------------------------------------- 거래량 · 자금 흐름
+def sma(xs, n):
+    out, s = [], 0.0
+    for i, x in enumerate(xs):
+        s += x
+        if i >= n:
+            s -= xs[i - n]
+        out.append(s / n if i >= n - 1 else None)
+    return out
+
+
+def rolling_sum(xs, n):
+    out, s = [], 0.0
+    for i, x in enumerate(xs):
+        s += x
+        if i >= n:
+            s -= xs[i - n]
+        out.append(s)
+    return out
+
+
+def obv(closes, vols):
+    out, v = [], 0
+    for i, c in enumerate(closes):
+        if i and c > closes[i - 1]:
+            v += vols[i]
+        elif i and c < closes[i - 1]:
+            v -= vols[i]
+        out.append(v)
+    return out
+
+
+def mfi(highs, lows, closes, vols, n=14):
+    """자금 흐름 지수 (Money Flow Index, 0 ~ 100)."""
+    tp = [(h + l + c) / 3.0 for h, l, c in zip(highs, lows, closes)]
+    pos, neg = [0.0], [0.0]
+    for i in range(1, len(tp)):
+        mf = tp[i] * vols[i]
+        pos.append(mf if tp[i] > tp[i - 1] else 0.0)
+        neg.append(mf if tp[i] < tp[i - 1] else 0.0)
+    ps, ns = rolling_sum(pos, n), rolling_sum(neg, n)
+    out = []
+    for i in range(len(tp)):
+        if i < n:
+            out.append(None)
+        elif ns[i] == 0:
+            out.append(100.0)
+        else:
+            out.append(100.0 - 100.0 / (1.0 + ps[i] / ns[i]))
+    return out
+
+
+# ---------------------------------------------------------------- 분석
+def analyze(rows, rule=None):
+    """일별 자료 -> 평단 · 지표 · 신호 · 백테스트."""
+    R = dict(DEFAULT_SETTINGS["rule"])
+    R.update(rule or {})
+    n = len(rows)
+    C = [r["close"] for r in rows]
+    H = [r["high"] for r in rows]
+    L = [r["low"] for r in rows]
+    V = [r["volume"] for r in rows]
+    fa, fq = avg_cost_series(C, [r["frgn"] for r in rows])
+    ia, iq = avg_cost_series(C, [r["inst"] for r in rows])
+    pa, pq = avg_cost_series(C, [r["indiv"] for r in rows])
+    tp = [(h + l + c) / 3.0 for h, l, c in zip(H, L, C)]
+    value = [t * v for t, v in zip(tp, V)]                       # 거래대금 (추정, 원)
+    vma = sma(V, R["vol_window"])
+    vratio = [(v / m if m else None) for v, m in zip(V, vma)]
+    f_amt = [r["frgn"] * r["close"] for r in rows]               # 외국인 순매수 금액 (추정)
+    i_amt = [r["inst"] * r["close"] for r in rows]
+    p_amt = [r["indiv"] * r["close"] for r in rows]
+    f_flow = rolling_sum(f_amt, R["flow_days"])
+    f_cum = rolling_sum(f_amt, n + 1)
+    i_cum = rolling_sum(i_amt, n + 1)
+    p_cum = rolling_sum(p_amt, n + 1)
+    ob = obv(C, V)
+    mf = mfi(H, L, C, V, R["mfi_days"])
+
+    signals = []
+    flat = 0            # 외인평단이 오르지 않고 멈춰 있던 일수
+    was_below = False   # 전날 종가가 외인평단 아래였는가
+    for i in range(n):
+        a = fa[i]
+        prev = fa[i - 1] if i else None
+        net = rows[i]["frgn"]
+        restart = a is not None and net > 0 and (i == 0 or fq[i - 1] <= 0)   # 보유량 0 뒤 새로 시작
+        rising = a is not None and prev is not None and a > prev + 1e-9 and not restart
+        gap = (C[i] / a - 1.0) * 100.0 if a else None
+        below = a is not None and C[i] < a * (1.0 - R["exit_pct"] / 100.0)
+        # 확인 조건 (거래량 · 자금 흐름)
+        chk = []
+        if vratio[i] is not None and vratio[i] >= R["vol_mult"]:
+            chk.append("거래량")
+        if f_flow[i] > 0:
+            chk.append("외인 자금 유입")
+        if mf[i] is not None and i and mf[i - 1] is not None and mf[i] > mf[i - 1] and mf[i] < 80:
+            chk.append("MFI 상승")
+        if i and ob[i] > ob[i - 1]:
+            chk.append("OBV 상승")
+        sig = None
+        if a is not None:
+            if below and not was_below:
+                sig = ("SELL", "종가가 외인평단 아래로 이탈")
+            elif not below and rising and flat >= R["flat_days"]:
+                sig = ("BUY", "외인평단 상승 시작 (순매수 재개)")
+            elif not below and restart:
+                sig = ("BUY", "외인 순매수 재개 (평단 새로 시작)")
+            elif not below and was_below:
+                sig = ("BUY", "종가가 외인평단을 상향 돌파")
+        if sig:
+            signals.append({"i": i, "date": rows[i]["date"], "type": sig[0], "why": sig[1],
+                            "close": C[i], "avg": round(a), "gap": round(gap, 2),
+                            "vratio": round(vratio[i], 2) if vratio[i] else None,
+                            "flow": round(f_flow[i]), "mfi": round(mf[i], 1) if mf[i] is not None else None,
+                            "checks": chk, "score": len(chk)})
+        flat = 0 if rising else flat + 1
+        was_below = below
+
+    def rd(xs, k=0):
+        return [None if x is None else round(x, k) for x in xs]
+
+    series = {
+        "date": [r["date"] for r in rows], "open": [r["open"] for r in rows], "high": H, "low": L,
+        "close": C, "volume": V, "value": rd(value),
+        "frgn": [r["frgn"] for r in rows], "inst": [r["inst"] for r in rows], "indiv": [r["indiv"] for r in rows],
+        "has_flow": [r.get("has_flow", True) for r in rows],
+        "f_avg": rd(fa), "i_avg": rd(ia), "p_avg": rd(pa), "f_q": rd(fq), "i_q": rd(iq), "p_q": rd(pq),
+        "vma": rd(vma), "vratio": rd(vratio, 2), "f_amt": rd(f_amt), "f_flow": rd(f_flow),
+        "f_cum": rd(f_cum), "i_cum": rd(i_cum), "p_cum": rd(p_cum), "obv": ob, "mfi": rd(mf, 1),
+        "i_amt": rd(i_amt), "p_amt": rd(p_amt),
+        "hold": [_hold(r.get("hold")) for r in rows],
+    }
+    return {"series": series, "signals": signals, "state": current_state(series, signals, R),
+            "backtest": backtest(series, signals, int(R.get("min_score", 0))), "rule": R}
+
+
+def current_state(S, signals, R):
+    i = len(S["date"]) - 1
+    if i < 0:
+        return {}
+    a = S["f_avg"][i]
+    c = S["close"][i]
+    gap = (c / a - 1.0) * 100.0 if a else None
+    if a is None:
+        zone, text = "none", "외인평단 없음 (기간 안에 외국인 순매수가 없음)"
+    elif c < a:
+        zone, text = "below", "종가가 외인평단 아래 - 규칙의 손절 조건 구간"
+    else:
+        rising = i > 0 and S["f_avg"][i - 1] is not None and a > S["f_avg"][i - 1]
+        if rising:
+            zone, text = "rising", "종가가 외인평단 위 · 평단 상승 중 - 규칙의 보유 조건 구간"
+        else:
+            zone, text = "above", "종가가 외인평단 위 · 평단 멈춤 - 평단이 다시 오르는지 관찰"
+    return {"date": S["date"][i], "close": c, "f_avg": a, "i_avg": S["i_avg"][i], "p_avg": S["p_avg"][i],
+            "gap": None if gap is None else round(gap, 2), "zone": zone, "text": text,
+            "vratio": S["vratio"][i], "f_flow": S["f_flow"][i], "mfi": S["mfi"][i],
+            "frgn": S["frgn"][i], "has_flow": S["has_flow"][i],
+            "last_signal": signals[-1] if signals else None}
+
+
+def backtest(S, signals, min_score=0):
+    """매수 신호 날 종가에 사서 첫 손절 신호 날 종가에 판다 (수수료 · 세금 · 호가 차이 제외)."""
+    trades, pos = [], None
+    for s in signals:
+        if s["type"] == "BUY" and pos is None and s["score"] >= min_score:
+            pos = s
+        elif s["type"] == "SELL" and pos is not None:
+            trades.append({"in": pos["date"], "in_px": pos["close"], "out": s["date"], "out_px": s["close"],
+                           "ret": round((s["close"] / pos["close"] - 1.0) * 100.0, 2),
+                           "days": s["i"] - pos["i"], "score": pos["score"], "open": False})
+            pos = None
+    if pos is not None and S["close"]:
+        c = S["close"][-1]
+        trades.append({"in": pos["date"], "in_px": pos["close"], "out": S["date"][-1], "out_px": c,
+                       "ret": round((c / pos["close"] - 1.0) * 100.0, 2),
+                       "days": len(S["close"]) - 1 - pos["i"], "score": pos["score"], "open": True})
+    rets = [t["ret"] for t in trades]
+    wins = [r for r in rets if r > 0]
+    total = 1.0
+    for r in rets:
+        total *= 1.0 + r / 100.0
+    bh = (S["close"][-1] / S["close"][0] - 1.0) * 100.0 if S["close"] else 0.0
+    return {"trades": trades, "count": len(trades),
+            "win_rate": round(100.0 * len(wins) / len(rets), 1) if rets else None,
+            "avg_ret": round(sum(rets) / len(rets), 2) if rets else None,
+            "worst": min(rets) if rets else None, "best": max(rets) if rets else None,
+            "total": round((total - 1.0) * 100.0, 2), "buy_hold": round(bh, 2)}
+
+
+def run(code, start=None, rule=None, cache_sec=600):
+    s = load_settings()
+    data = fetch_rows(code, start or s["start"], cache_sec)
+    res = analyze(data["rows"], rule or s["rule"])
+    res.update({"code": code, "fetched": data["fetched"], "stale": data.get("stale", False),
+                "start": data["start"]})
+    return res
+
+
+if __name__ == "__main__":
+    import sys
+    r = run(sys.argv[1] if len(sys.argv) > 1 else "005930", cache_sec=0)
+    S = r["series"]
+    for i in range(max(0, len(S["date"]) - 10), len(S["date"])):
+        print(S["date"][i], S["close"][i], S["frgn"][i], S["f_avg"][i], S["i_avg"][i], S["p_avg"][i],
+              S["vratio"][i], S["mfi"][i])
+    for g in r["signals"]:
+        print(g["date"], g["type"], g["why"], g["close"], g["avg"], g["checks"])
+    print(r["state"]["text"])
+    print({k: v for k, v in r["backtest"].items() if k != "trades"})

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 알림 · 예약 매매: 조건이 맞으면 휴대폰 알림, 앱을 내려도 감시 (포그라운드 서비스) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 주문 계산 칸 [증권사 앱 열기]: Android 11+ 는 열어 볼 앱을 여기에 적어야 보임 (패키지 이름은 Google Play 상세 페이지로 확인, 2026-12-11) -->
+    <queries>
+        <package android:name="com.sks.android.neojoopasoo" />   <!-- SK증권 주파수3 -->
+        <package android:name="com.kakaopay.app" />              <!-- 카카오페이 (증권 포함) -->
+        <package android:name="com.hanasec.pro" />               <!-- 하나증권V-대표MTS -->
+        <package android:name="com.hanasec.stock" />             <!-- 하나증권 원큐프로 -->
+        <package android:name="com.hanasec.spstock" />           <!-- 하나증권 원큐스탁 -->
+    </queries>
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/AppTheme">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".WatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Stock price alert watch during market hours (user-enabled)" />
+        </service>
+    </application>
+</manifest>

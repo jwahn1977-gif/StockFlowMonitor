@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 안드로이드 15 이상: 앱 화면을 상태 표시줄 · 아래 탐색 막대 밑까지 그리지 않게 한다 (맨 윗줄 메뉴가 시계 · 배터리 줄에 가려 눌리지 않던 것).
+         targetSdk 35 에서 쓰는 설정. targetSdk 36 으로 올리면 이 설정은 무시되므로 MainActivity 의 여백 코드가 대신한다. -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
