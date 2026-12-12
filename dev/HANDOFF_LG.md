@@ -1,0 +1,50 @@
+# 인계 — StockFlowMonitor 작업을 LG 노트북으로 옮김 (2026-12-12 10:25, RAONX-JWAHN360 세션)
+
+LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 개:
+- Python 판 (PC pywebview + 안드로이드 APK, Chaquopy): https://github.com/jwahn1977-gif/StockFlowMonitor
+- Rust 판 (Tauri, PC exe + APK): https://github.com/jwahn1977-gif/StockFlowMonitor_Rust
+두 저장소는 서로의 폴더를 경로로 읽지 않는다. 같은 부모 폴더 아래에 나란히 받는 것을 권한다.
+
+## 지금 판
+| 판 | 결과물 (옛 PC 에만 있음, 저장소에 없음) | versionCode |
+|---|---|---|
+| Python v0.9.9 | `release\StockFlowMonitor_v0.9.9.apk` | 20 |
+| Rust 0.9.9-RS | `release\StockFlowMonitorRS_v0.9.9-RS.apk` + PC exe | 9009 |
+변경 내역: Python 판 `dev\NEXT_RELEASE.md` (0.9.2 ~ 0.9.9).
+
+## 저장소에 없는 것 (직접 옮김)
+- `config\` — **APK 서명 키 `config\android_keystore\`** (keystore + keystore.properties), 계좌 기록 `portfolio.json`, 관심 종목 `settings.json`, 그림 `drawings\`. USB 로 같은 자리에 복사. 키를 잃으면 휴대폰의 기존 앱 위에 업데이트 설치가 안 된다. 비밀번호를 화면 · 로그에 찍지 말 것.
+- Rust 판 서명은 `SFM_KEYSTORE` (keystore.properties 경로) 로 정한다 — 보통 Python 판 `config\android_keystore\keystore.properties`.
+- `data\` · `release\` · `work\` · `send\` — 다시 만들 수 있거나 옛 결과물.
+
+## LG 노트북에 깔 도구 (옛 PC 기준 판)
+| 도구 | 판 | 옛 PC 위치 |
+|---|---|---|
+| Python | 3.14 | PATH |
+| Node | 24 | PATH |
+| JDK | 21.0.12.1 | `D:\tools\jdk-21.0.12.1+1` |
+| Android SDK · build-tools 35 · NDK 28.2.13676358 | — | `D:\tools\android` (3.4 GB) |
+| Gradle | 8.10.2 | `D:\tools\gradle\gradle-8.10.2` |
+| Rust | rustc 1.100.1 (+ aarch64-linux-android 대상) | `D:\tools\rust` |
+`D:\tools` 와 같은 구조로 두면 빌드 배치를 안 고쳐도 된다. 다른 곳이면 `SFM_TOOLS` 를 그 폴더로.
+Python 판 안드로이드: `dev\android\local.properties` 가 저장소에 없음 — 빌드 배치가 `ANDROID_HOME` 을 잡는다.
+
+## 빌드 · 시험 명령
+- Python PC 실행: `StockFlowMonitor_실행.vbs` (pywebview 필요: `pip install pywebview`)
+- Python APK: `dev\android\build_apk.bat` → `release\StockFlowMonitor_v<판>.apk`
+- Python 시험: `python -m pytest tests -q`
+- Rust PC: `dev\build_pc.bat` · Rust APK: `dev\build_apk.bat` (먼저 `dev\app` 에서 `npm ci`). 자세히 Rust 판 `dev\README_RS.md`.
+- APK 확인: `aapt2 dump badging <apk>` (판 · versionCode), assets/ui 가 개발 원본과 같은지 md5.
+
+## 지켜 온 원칙
+- 투자 권유가 아니다 (화면에 '투자 판단 참고용이며 투자 권유가 아닙니다'). 이 앱은 계산 · 기록 · 증권사 앱 열기까지만, **실제 주문은 내지 않는다.** 주문 연결은 사용자가 하지 말라고 함.
+- 작은 고침은 세션을 나누지 말고 한 세션에서 (나눴더니 고치는 시간보다 오래 걸렸음).
+- 두 판의 화면 `bin\ui\index.html` · `chart.js` 는 같아야 한다 — 한쪽을 고치면 다른 쪽에 복사.
+
+## 다음에 할 것 (사용자가 고를 것, 2026-12-11 요청 "코드 다시 검토해서 알려주고, 실시간 체결, 5호가, 10호가창 추가해줘")
+조사 결과 (2026-12-11 18:42 삼성전자로 실측):
+- 5 호가: 이미 있음 — `bin\sfm_news.py` `quote_board` (네이버 `m.stock.naver.com/api/stock/<코드>/askingPrice`, 5 단계만 줌), 화면 [현재가] 호가창, 장중 7 초.
+- 10 호가: 공개 출처 못 찾음 (네이버 모바일 · PC, 다음 금융 주소 7 개 시험 — 5 단계 또는 404).
+- 건별 체결: 공개 출처 못 찾음 (404 · 410). **1 분 단위 체결은 됨**: 다음 금융 `https://finance.daum.net/api/quote/A<코드>/times?symbolCode=A<코드>&page=1&perPage=20&pagination=true` (Referer `https://finance.daum.net/quotes/A<코드>` 필요) — 시각 · 체결가 · 그 1 분 거래량 · 누적 거래량.
+- 안: 가 (추천) 코드 검토 + 1 분 단위 체결 칸 + [5 호가 | 10 호가] 단추 (10 호가 출처 30 분 더 찾고 없으면 '자료 없음'), 약 2 시간 30 분, v0.9.10 · 나 증권사 API (키 · 계좌 사용자 입력, 시세 읽기만), 약 반나절 · 다 코드 검토만, 30 분.
+- Rust 판 v0.9.9 상단 메뉴가 휴대폰 상태 표시줄과 겹치던 것: 고쳤으나 실제 휴대폰 확인 전 (`MainActivity.kt` insets).
