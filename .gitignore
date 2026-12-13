@@ -8,6 +8,7 @@ release/*
 # (2026-12-13) 다른 장비에서 늘 같은 주소로 받는 최신판만 올린다 (README.md)
 !release/*_latest.apk
 !release/*_latest.zip
+!release/*_latest.exe
 send/
 # 빌드 중간물 · 이 PC 경로
 dev/android/app/build/
