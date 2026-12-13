@@ -4,7 +4,10 @@ config/
 data/
 # 결과물 · 임시 · 보낸 자료 (크고 다시 만들 수 있음)
 work/
-release/
+release/*
+# (2026-12-13) 다른 장비에서 늘 같은 주소로 받는 최신판만 올린다 (README.md)
+!release/*_latest.apk
+!release/*_latest.zip
 send/
 # 빌드 중간물 · 이 PC 경로
 dev/android/app/build/

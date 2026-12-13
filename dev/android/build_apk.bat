@@ -16,5 +16,7 @@ if errorlevel 1 (echo 빌드 실패 & pause & exit /b 1)
 for /f "tokens=2 delims= " %%v in ('findstr /c:"versionName" app\build.gradle') do set "VER=%%~v"
 if not exist "..\..\release" mkdir "..\..\release"
 copy /y "app\build\outputs\apk\release\app-release.apk" "..\..\release\StockFlowMonitor_v%VER%.apk" >nul
-echo 완료: release\StockFlowMonitor_v%VER%.apk
+rem (2026-12-13) 다른 장비에서 늘 같은 주소로 최신판을 받게 판 번호 없는 이름으로도 둔다 (GitHub release/StockFlowMonitor_latest.apk, 커밋 · push 는 따로)
+copy /y "..\..\release\StockFlowMonitor_v%VER%.apk" "..\..\release\StockFlowMonitor_latest.apk" >nul
+echo 완료: release\StockFlowMonitor_v%VER%.apk (+ StockFlowMonitor_latest.apk)
 endlocal
