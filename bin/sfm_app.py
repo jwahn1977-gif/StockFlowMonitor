@@ -348,6 +348,9 @@ class Api:
     def quote_board(self, code):
         return self._news("quote_board", code)
 
+    def quote_more(self, code):                             # 호가창 정보 칸 2 쪽 · 1 분 선 그림 (v0.9.12, 처음 · 60 초마다)
+        return self._news("quote_more", code)
+
     def trades_1m(self, code, n=30):                       # 1 분 단위 체결 (다음 금융, 2026-12-12)
         return self._news("trades_1m", code, n)
 

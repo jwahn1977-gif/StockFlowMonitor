@@ -184,6 +184,45 @@ def _hm(s):
     return "%02d:%s" % (int(m.group(1)), m.group(2)) if m else ""
 
 
+def quote_more(code):
+    """호가창 정보 칸 2 쪽 · 1 분 선 그림 (2026-12-13 v0.9.12, 화면은 처음 · 60 초마다 부름 - 7 초 갱신 quote_board 는 가볍게 둠):
+    52 주 최고 · 최저와 그 날짜 (다음 금융) · 5 · 20 거래일 고가 · 저가 (네이버 일봉, 오늘 포함) ·
+    최근 두 거래일 정규장 (09:00 ~ 15:30) 1 분 종가 (네이버 1 분봉). 받지 못한 자료는 None · 빈 목록 (Rust news.rs quote_more 와 같음)."""
+    import sfm_core as core
+    import sfm_live as live
+    c = urllib.parse.quote(code)
+    try:
+        d = _get("https://finance.daum.net/api/quotes/A%s?summary=false&changeStatistics=true" % c, ttl=60,
+                 headers={"Referer": "https://finance.daum.net/quotes/A%s" % c}) or {}
+    except Exception:
+        d = {}
+    out = {"code": code, "hi52": _int(d.get("high52wPrice")) or None, "hi52d": str(d.get("high52wDate") or ""),
+           "lo52": _int(d.get("low52wPrice")) or None, "lo52d": str(d.get("low52wDate") or "")}
+    try:
+        rows = [v for _, v in sorted(core.fetch_ohlcv(code, core.kst(days_ago=45), core.kst()).items())]
+    except Exception:
+        rows = []
+    for n in (5, 20):
+        r = rows[-n:]
+        out["hi%d" % n] = max(x["high"] for x in r) if r else None
+        out["lo%d" % n] = min(x["low"] for x in r) if r else None
+    try:
+        bars = live.minute_bars(code, 1, 6)
+    except Exception:
+        bars = []
+    days = {}
+    for b in bars:
+        t = str(b.get("t") or "")
+        hm = _int(t[8:12]) if len(t) >= 12 else 0
+        if 900 <= hm <= 1530:
+            g = days.setdefault(t[:8], {"date": t[:8], "t": [], "c": []})
+            g["t"].append(hm)
+            g["c"].append(_int(b.get("c")))
+    out["days"] = [days[k] for k in sorted(days)[-2:]]
+    out["time"] = time.strftime("%H:%M:%S")
+    return out
+
+
 def trades_1m(code, n=30):
     """1 분 단위 체결 (다음 금융 공개 자료, 키 필요 없음, 최근 것이 먼저): 시각 · 그 분 마지막 체결가 · 전일 대비 (원 · %) ·
     그 1 분 거래량 · 거래대금 · 누적 거래량. 09:00 ~ 15:30 밖의 시각은 NXT (넥스트레이드) 시간대라 nxt = True."""
