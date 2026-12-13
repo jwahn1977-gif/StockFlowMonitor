@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sfm_core as core
 
-VERSION = "0.9.11"
+VERSION = "0.9.12"
 UI_DIR = os.environ.get("SFM_UI") or os.path.join(HERE, "ui")   # 안드로이드는 앱이 풀어 둔 화면 폴더 (SFM_UI)
 _lock = threading.Lock()
 
