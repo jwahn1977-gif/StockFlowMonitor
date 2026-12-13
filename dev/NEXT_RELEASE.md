@@ -25,3 +25,4 @@
 - 0.9.12 (2026-12-13) 호가창 3 칸 사다리꼴 (명세 dev\ref_hoga_20261212\SPEC_호가_체결_v0910.md): 매도 잔량 | 가격 + 등락률 | 매수 잔량, 잔량 증감, 정보 칸 3 쪽 (시세 · 5 / 20 일 · 52 주 고저 · 거래), 당일 · 전일 1 분 선 그림 + 1 분 체결, 총잔량 띠, 휴대폰 [10 호가 ⤢] 전체 화면. 새 자료 API quote_more (두 판). 빌드는 다음 배포 때.
   Rust 알림 panic 대비 (R3) · open_path 실제 경로 (R4) · 오류 글 키 가림 (R6) · KRX 리다이렉트 쿠키 (R7) · 응답 캐시 상한 (R9) · us_chart days (R10) · 인셋 소비 (R12, 두 판) · Rust 휴대폰 알림 안내 (R14) · CSP (R15). json 저장 줄 끝 LF (두 판 같게).
 - (2026-12-13 20:45) 0.9.12 APK 두 판 만듦 (versionCode 23 · 9012, 서명 SHA-256 3f012bd9… 같음) · 저장소 release\ 에 올림 (release\ 는 .gitignore 라 `git add -f`).
+- (2026-12-13 21:55) 늘 최신판 내려받기: 고정 이름 release\*_latest.apk · StockFlowMonitorRS_PC_latest.zip 만 저장소에 올림 (.gitignore 예외), 저장소 맨 위 README.md = 내려받기 표. 빌드 bat 이 _latest 도 만듦. 배포 때: 빌드 → README "지금 올라간 판" 줄 고침 → git add release README.md → push.
