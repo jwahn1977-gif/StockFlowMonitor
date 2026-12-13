@@ -4,6 +4,7 @@
 파이썬 기본 라이브러리만 쓴다. 자료 출처: 네이버 금융 (일봉 · 투자자별 순매수 수량).
 평단은 '순매수량 x 종가' 로 만든 추정값이다 (실제 체결 단가가 아니다).
 """
+import datetime
 import json
 import os
 import sys
@@ -13,6 +14,14 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("SFM_ROOT") or (os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(HERE))   # exe 는 자기 폴더 기준, 안드로이드는 앱 저장소 (SFM_ROOT)
+
+# 날짜는 기기 시간대가 아니라 한국 시간 (KST) 으로 - 해외에서 써도 오늘 일봉 · 분봉 · 알림 날짜가 맞게 (2026-12-13 검토 P8)
+KST = datetime.timezone(datetime.timedelta(hours=9))
+
+
+def kst(fmt="%Y%m%d", days_ago=0):
+    """지금 한국 시각을 fmt 글자로 (days_ago 일 전)."""
+    return (datetime.datetime.now(KST) - datetime.timedelta(days=days_ago)).strftime(fmt)
 DATA_DIR = os.path.join(ROOT, "data")
 CONFIG_PATH = os.path.join(ROOT, "config", "settings.json")
 UA = {"User-Agent": "Mozilla/5.0"}
@@ -91,7 +100,7 @@ def write_json(path, obj, indent=None, keep_bak=False):
     keep_bak = 바꾸기 전 파일을 .bak 으로 남김 (설정 파일)."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = "%s.%d.tmp" % (path, threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:     # 줄 끝 LF - Rust 판과 같은 바이트 (2026-12-13 두 판 비교)
         json.dump(obj, f, ensure_ascii=False, indent=indent)
     if keep_bak and os.path.exists(path) and read_json(path) is not None:
         try:
@@ -156,7 +165,7 @@ def fetch_period(code, unit="week", start=None, end=None):
     네이버 siseJson timeframe=week · month. 일봉을 같은 주 · 달로 묶은 값과 같다 (tests/test_period.py)."""
     if unit not in PERIOD_YEARS:
         raise ValueError("unit 은 day · week · month: %s" % unit)
-    end = end or time.strftime("%Y%m%d")
+    end = end or kst()
     start = start or "%04d0101" % (int(end[:4]) - PERIOD_YEARS[unit])
     url = ("https://api.finance.naver.com/siseJson.naver?symbol=%s&requestType=1"
            "&startTime=%s&endTime=%s&timeframe=%s" % (code, start, end, unit))
@@ -252,7 +261,7 @@ def fetch_rows(code, start, use_cache_sec=600):
         d = read_json(path)              # 깨진 캐시면 None → 새로 받음 (2026-12-12 검토 P7)
         if d is not None:
             return d
-    end = time.strftime("%Y%m%d")
+    end = kst()
     try:
         px = fetch_ohlcv(code, start, end)
         inv = fetch_investor(code, start)
@@ -445,7 +454,7 @@ def current_state(S, signals, R):
     gap = (c / a - 1.0) * 100.0 if a else None
     if a is None:
         zone, text = "none", "외인평단 없음 (기간 안에 외국인 순매수가 없음)"
-    elif c < a:
+    elif c < a * (1.0 - R.get("exit_pct", 0.0) / 100.0):     # 타점 (SELL) 과 같은 문턱 (2026-12-13 검토 P9)
         zone, text = "below", "종가가 외인평단 아래 - 규칙의 손절 조건 구간"
     else:
         rising = i > 0 and S["f_avg"][i - 1] is not None and a > S["f_avg"][i - 1]

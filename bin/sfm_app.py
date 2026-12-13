@@ -205,8 +205,12 @@ class Api:
 
     def open_path(self, path):
         """보고서 파일 · 폴더를 탐색기로 연다 (프로그램 data 폴더 안만)."""
-        p = os.path.normpath(path)
-        if not p.startswith(os.path.normpath(core.DATA_DIR)) or not os.path.exists(p):
+        p, d = os.path.realpath(path), os.path.realpath(core.DATA_DIR)   # 실제 경로로 비교 - 옆 폴더 data_x · .. 가 지나가지 않게 (2026-12-13 검토 R4 와 같음)
+        try:
+            inside = os.path.commonpath([p, d]) == d
+        except ValueError:                    # 드라이브가 다름
+            inside = False
+        if not inside or not os.path.exists(p):
             return {"ok": False}
         import subprocess
         subprocess.Popen(["explorer.exe", "/select,", p], creationflags=0x08000000)

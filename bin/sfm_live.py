@@ -49,8 +49,8 @@ def indices():
 
 def minute_bars(code, unit=5, days=6):
     """분봉 [시각, 시가, 고가, 저가, 종가, 거래량] - 최근 days 일."""
-    end = time.strftime("%Y%m%d") + "2359"
-    start = time.strftime("%Y%m%d", time.localtime(time.time() - days * 86400)) + "0000"
+    end = core.kst() + "2359"
+    start = core.kst(days_ago=int(days)) + "0000"
     rows = json.loads(core._get(MIN_URL % (code, "" if int(unit) == 1 else int(unit), start, end), 15))
     return [{"t": r["localDateTime"][:12], "o": r["openPrice"], "h": r["highPrice"], "l": r["lowPrice"],
              "c": r["currentPrice"], "v": r["accumulatedTradingVolume"]} for r in rows]

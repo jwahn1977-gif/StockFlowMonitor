@@ -100,7 +100,8 @@ public class MainActivity extends Activity {
                 v.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(),
                         ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
             }
-            return ins;
+            // 여백으로 쓴 인셋은 소비 - 안쪽 WebView 가 한 번 더 여백을 두지 않게 (Rust 판과 같음, 2026-12-13 검토 R12)
+            return android.os.Build.VERSION.SDK_INT >= 30 ? android.view.WindowInsets.CONSUMED : ins;
         });
         setContentView(box);
         box.requestApplyInsets();                             // 여백을 바로 다시 계산 (시작 화면에서 바꿔 끼운 뒤)

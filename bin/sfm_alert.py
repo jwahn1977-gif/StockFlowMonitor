@@ -91,7 +91,7 @@ def rule_save(r):
                "enabled": bool(r.get("enabled", True)), "memo": str(r.get("memo") or "")[:100],
                "created": (old or {}).get("created") or time.strftime("%Y-%m-%d %H:%M"),
                "fired": (old or {}).get("fired") if old and old.get("kind") == kind and old.get("value") == val else None,
-               "side": None}
+               "side": (old or {}).get("side") if old and old.get("kind") == kind else None}   # 같은 종류면 평단 위 · 아래 기억 유지 (2026-12-13 검토 P11)
         if old:
             d["rules"][d["rules"].index(old)] = new
         else:
@@ -185,12 +185,14 @@ def check(force=False):
     if not rules or (not d.get("enabled") and not force):
         return []
     q = quotes([r["code"] for r in rules])
-    today = time.strftime("%Y-%m-%d")
+    today = core.kst("%Y-%m-%d")
     fired = []
     daily = {}
     for r in rules:
         x = q.get(r["code"])
         if not x or x.get("price") is None:
+            continue
+        if not force and x.get("market") not in ("", "OPEN"):   # 휴장일 · 장 밖 시세는 울리지 않음 (2026-12-13 검토 R13 과 같음)
             continue
         if r.get("fired") and (r["repeat"] == "once" or r["fired"][:10] == today):
             continue
@@ -199,10 +201,10 @@ def check(force=False):
             hit = x["price"] >= v
         elif k == "price_le":
             hit = x["price"] <= v
-        elif k == "chg_ge":
-            hit = (x["ratio"] or 0) >= v
-        elif k == "chg_le":
-            hit = (x["ratio"] or 0) <= v
+        elif k in ("chg_ge", "chg_le"):                  # 등락률 값이 없으면 건너뜀 (0 으로 보지 않음, 2026-12-13 검토 P10)
+            if x.get("ratio") is None:
+                continue
+            hit = x["ratio"] >= v if k == "chg_ge" else x["ratio"] <= v
         else:
             if r["code"] not in daily:
                 daily[r["code"]] = _daily(r["code"])
@@ -216,7 +218,7 @@ def check(force=False):
                 hit = prev is not None and prev != side and side == ("up" if k == "favg_up" else "dn")
         if hit:
             title, body = _text(r, x)
-            ev = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "id": r["id"], "code": r["code"], "title": title, "body": body,
+            ev = {"time": core.kst("%Y-%m-%d %H:%M:%S"), "id": r["id"], "code": r["code"], "title": title, "body": body,
                   "order": bool(r.get("order"))}
             fired.append(ev)
             r["fired"] = ev["time"]

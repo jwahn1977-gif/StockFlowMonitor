@@ -21,3 +21,5 @@
 - 0.9.11 (2026-12-12 LG, APK 만듦 - versionCode 22 · Rust 9011, PC exe 는 다음 배포 때) 코드 검토 높음 · 중간 고침 (dev\REVIEW_20261212.md '고친 것'):
   P1 앱 안 서버 API 토큰 (X-SFM-Token, 화면 주소 #t=, 없으면 403) · P2 계좌 하나 골라도 계좌별 합계 맞게 · P3/R8 계좌 요약은 잠금 없이 · P4/R1 설정 tmp+replace + .bak 복구 ·
   P5 규칙 값 범위 (clean_rule) · P6 현재가 타이머 겹침 (QSEQ) · P7/R1/R5 캐시 tmp+replace, 깨지면 새로 받음 · R2 Rust 휴대폰 바깥 링크 → 브라우저 (SFMA.openUrl). 시험 51 개 통과.
+- 0.9.12 (2026-12-13 LG, 빌드 안 함 - 다음 배포 때 versionCode 23 · Rust 9012) 코드 검토 낮음 고침 (dev\REVIEW_20261212.md '고친 것 - 낮음'): 날짜 KST (P8 · R11) · 상태 배지 손절 문턱 (P9) · 알림 등락률 없음 · 평단 기억 · 휴장일 (P10 · P11 · R13) · 언어 바꿀 때 이벤트 쌓임 (P12) · 알림 소리 (P13) · 공시 meta · iframe 지움 (P14) · esc ' (P15) ·
+  Rust 알림 panic 대비 (R3) · open_path 실제 경로 (R4) · 오류 글 키 가림 (R6) · KRX 리다이렉트 쿠키 (R7) · 응답 캐시 상한 (R9) · us_chart days (R10) · 인셋 소비 (R12, 두 판) · Rust 휴대폰 알림 안내 (R14) · CSP (R15). json 저장 줄 끝 LF (두 판 같게).

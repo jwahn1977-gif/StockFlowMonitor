@@ -82,6 +82,8 @@ def disclosure_body(code, did):
     raw = _get("%s/stock/%s/disclosure/%s" % (BASE, urllib.parse.quote(code), int(did)), ttl=3600)
     html = ((raw or {}).get("disclosure") or {}).get("contents") or ""
     html = re.sub(r"(?is)<script.*?</script>", "", html)
+    html = re.sub(r"(?is)<iframe\b.*?</iframe\s*>|<object\b.*?</object\s*>", "", html)   # meta refresh · 틀 · 개체도 지움 (2026-12-13 검토 P14)
+    html = re.sub(r"(?i)</?(?:meta|iframe|object|embed|base)\b[^>]*>", "", html)
     html = re.sub(r"(?i)\son\w+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", html)
     return {"code": code, "id": did, "html": html}
 

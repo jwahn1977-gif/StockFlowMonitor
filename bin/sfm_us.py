@@ -106,8 +106,9 @@ def us_snapshot():
 
 
 def us_chart(code, days=365):
-    end = time.strftime("%Y%m%d")
-    start = time.strftime("%Y%m%d", time.localtime(time.time() - int(days) * 86400))
+    days = max(1, min(int(days), 3650))   # Rust 판 us_chart 와 같게 (2026-12-13 검토 R10)
+    end = core.kst()
+    start = core.kst(days_ago=days)
 
     def load():
         rows = json.loads(core._get(US_DAY % (urllib.parse.quote(code), start, end), 15))
