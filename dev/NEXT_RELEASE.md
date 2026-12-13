@@ -26,3 +26,5 @@
   Rust 알림 panic 대비 (R3) · open_path 실제 경로 (R4) · 오류 글 키 가림 (R6) · KRX 리다이렉트 쿠키 (R7) · 응답 캐시 상한 (R9) · us_chart days (R10) · 인셋 소비 (R12, 두 판) · Rust 휴대폰 알림 안내 (R14) · CSP (R15). json 저장 줄 끝 LF (두 판 같게).
 - (2026-12-13 20:45) 0.9.12 APK 두 판 만듦 (versionCode 23 · 9012, 서명 SHA-256 3f012bd9… 같음) · 저장소 release\ 에 올림 (release\ 는 .gitignore 라 `git add -f`).
 - (2026-12-13 21:55) 늘 최신판 내려받기: 고정 이름 release\*_latest.apk · StockFlowMonitorRS_PC_latest.zip 만 저장소에 올림 (.gitignore 예외), 저장소 맨 위 README.md = 내려받기 표. 빌드 bat 이 _latest 도 만듦. 배포 때: 빌드 → README "지금 올라간 판" 줄 고침 → git add release README.md → push.
+- 0.9.13 차트 높이: 아래 날짜 띠를 끌다 화면 아래 끝에 대면 화면이 내려가며 계속 커짐 (휴대폰에서 일정 높이 넘게 안 커지던 것), 4 배 한도 없앰, 끄는 중 차트 높이 표시. 차트 오른쪽 끝에 마지막 날짜.
+- 0.9.13 [타점 목록] · [백테스트] 위 기준 줄: 자료 기준일 (요일) · 받은 시각 · 마지막 타점과 그 뒤 거래일 수 / 지금 보유 여부 · 마지막 종가 · 외인평단 괴리 (표가 타점 난 날만 보여 자료가 멈춘 것처럼 보이던 것).
