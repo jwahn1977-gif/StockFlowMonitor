@@ -1,6 +1,19 @@
 # 인계 — StockFlowMonitor 작업을 LG 노트북으로 옮김 (2026-12-12 10:25, RAONX-JWAHN360 세션)
 
 LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 개:
+
+> **📢 옛 PC(RAONX-JWAHN360) 알림 — 2026-12-14 00:07, v0.9.13 올림. LG 에서 손대기 전에 두 저장소 모두 `git pull` 부터.**
+> - 커밋: Python `70ff9a1` · Rust `4c3b545` (그 앞 Python `858c101` = 옛 PC 에서 Python PC exe v0.9.12 · Setup · zip 을 `release\*_latest.*` 로 올림).
+> - 판: Python APK 0.9.13 (versionCode **24**) · Rust APK 0.9.13 (**9013**) · Rust PC 0.9.13 · Python PC 0.9.13 (Setup + zip). 다음 빌드는 25 · 9014 부터.
+> - 고친 것 (화면 `bin\ui\index.html` · `chart.js`, 두 판 같음):
+>   ① 차트 높이 끌기 — 아래 날짜 띠를 끌다 화면 아래 끝 56 px 안에 대면 화면이 자동으로 내려가며 계속 커짐 (`rsAuto` · `scrollBox`), 4 배 한도 없앰, 끄는 중 '차트 높이 n px' 표시. 사용자 신고 "드래그로 차트 높이가 더이상 커지지 않네 버튼으로는 커지는데".
+>   ② [타점 목록] · [백테스트] 표 위 기준 줄 (`asOfHTML`) — 자료 기준일 (요일) · 받은 시각 · 마지막 타점과 그 뒤 거래일 수 / 보유 여부 · 마지막 종가 · 외인평단 괴리. 사용자 신고 "데이터가 업데이트가 안되는데" (자료는 12/11 까지 왔는데 표가 타점 난 날만 보여 12/07 에 멈춘 것처럼 보였음).
+>   ③ 차트 x 축 오른쪽 끝에 마지막 날짜를 늘 굵게.
+> - **bat 줄 끝**: LG 에서 올린 Rust `dev\build_apk.bat` 이 LF 라 옛 PC 에서 빌드가 깨졌음 → CRLF 로 고치고 두 저장소에 `.gitattributes` (`*.bat text eol=crlf`) 넣음. pull 뒤 bat 이 바뀐 것으로 보이면 정상.
+> - Python PC exe 빌드: `work\StockFlowMonitor.spec` hiddenimports 에 `sfm_core` · `sfm_market` 이 있어야 함 (spec 은 `work\` 라 저장소에 없음). ISCC 를 Git Bash 에서 돌리면 `MSYS_NO_PATHCONV=1`.
+> - 발견 (안 고침): `tests\test_review_fix.py` 의 `test_p1_server_token` 이 고치기 전 코드에서도 실패 — 토큰 없는 POST 에 403 대신 연결 끊김 (ConnectionResetError 10054). 서버가 본문을 읽지 않고 거절해서로 보임. 사용자가 고칠지 정할 것.
+> - 내려받기 `_latest` 주소는 README 표 그대로 (내용만 0.9.13).
+
 - Python 판 (PC pywebview + 안드로이드 APK, Chaquopy): https://github.com/jwahn1977-gif/StockFlowMonitor
 - Rust 판 (Tauri, PC exe + APK): https://github.com/jwahn1977-gif/StockFlowMonitor_Rust
 두 저장소는 서로의 폴더를 경로로 읽지 않는다. 같은 부모 폴더 아래에 나란히 받는 것을 권한다.
