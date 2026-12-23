@@ -2,6 +2,10 @@
 
 LG 노트북의 새 Claude 세션은 이 파일부터 읽는다. 저장소 두 개:
 
+> **📢 클라우드 세션 알림 — 2026-12-23, 0.9.14 화면 고침 올림 (빌드 안 함). 두 PC 모두 손대기 전에 두 저장소 `git pull` 부터.**
+> - [타점 목록] 위에 현재 상태 줄 (며칠째 · 다음 매수 / 손절 조건). 두 판 `index.html` 같음. 자세히 `dev\NEXT_RELEASE.md` 0.9.14.
+> - 판 번호 (VERSION 등) · README '지금 올라간 판' · `release\*_latest.*` 는 0.9.13 그대로 → 빌드할 때 0.9.14 (versionCode 25 · 9014) 로 올린다.
+
 > **📢 옛 PC(RAONX-JWAHN360) 알림 — 2026-12-14 00:07, v0.9.13 올림. LG 에서 손대기 전에 두 저장소 모두 `git pull` 부터.**
 > - 커밋: Python `70ff9a1` · Rust `4c3b545` (그 앞 Python `858c101` = 옛 PC 에서 Python PC exe v0.9.12 · Setup · zip 을 `release\*_latest.*` 로 올림).
 > - 판: Python APK 0.9.13 (versionCode **24**) · Rust APK 0.9.13 (**9013**) · Rust PC 0.9.13 · Python PC 0.9.13 (Setup + zip). 다음 빌드는 25 · 9014 부터.
