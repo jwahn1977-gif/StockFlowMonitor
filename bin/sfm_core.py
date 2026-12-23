@@ -44,6 +44,7 @@ DEFAULT_SETTINGS = {
         "mfi_days": 14,
         "exit_pct": 0.0,       # 종가가 평단보다 이 % 넘게 아래면 손절
         "min_score": 0,        # 백테스트에서 확인 조건이 이 개수 이상인 매수 신호만 쓴다
+        "cost_pct": 0.25,      # 백테스트 왕복 비용 % (세금 + 수수료, 가정값 - 2026-12-23)
     },
 }
 
@@ -64,7 +65,8 @@ def is_kr(code):
 
 # 규칙 값의 허용 범위 (2026-12-12 검토 P5: 기간 0 → 0 으로 나누기로 모든 분석 실패)
 RULE_RANGE = {"flat_days": (1, 60), "near_pct": (0.0, 50.0), "vol_window": (1, 250), "vol_mult": (0.0, 20.0),
-              "flow_days": (1, 250), "mfi_days": (1, 250), "exit_pct": (-50.0, 50.0), "min_score": (0, 10)}
+              "flow_days": (1, 250), "mfi_days": (1, 250), "exit_pct": (-50.0, 50.0), "min_score": (0, 10),
+              "cost_pct": (0.0, 5.0)}
 
 
 def clean_rule(rule):
@@ -362,6 +364,16 @@ def mfi(highs, lows, closes, vols, n=14):
 
 
 # ---------------------------------------------------------------- 분석
+TREND_DAYS, CMF_DAYS = 60, 20      # 확인 조건 '60일선 위' · 'CMF 유입' 의 기간 (0.9.14)
+
+
+def cmf(highs, lows, closes, vols, n=20):
+    """차이킨 자금 흐름 (Chaikin Money Flow, -1 ~ 1): 종가가 하루 폭의 위쪽이면 +, 아래쪽이면 - 로 거래량을 n 일 합쳐 나눈 값."""
+    mf = [(((c - l) - (h - c)) / float(h - l) * v if h > l else 0.0) for h, l, c, v in zip(highs, lows, closes, vols)]
+    a, b = rolling_sum(mf, n), rolling_sum(vols, n)
+    return [(a[i] / b[i] if i >= n - 1 and b[i] else None) for i in range(len(mf))]
+
+
 def analyze(rows, rule=None):
     """일별 자료 -> 평단 · 지표 · 신호 · 백테스트."""
     R = clean_rule(rule)
@@ -381,11 +393,14 @@ def analyze(rows, rule=None):
     i_amt = [r["inst"] * r["close"] for r in rows]
     p_amt = [r["indiv"] * r["close"] for r in rows]
     f_flow = rolling_sum(f_amt, R["flow_days"])
+    i_flow = rolling_sum(i_amt, R["flow_days"])
     f_cum = rolling_sum(f_amt, n + 1)
     i_cum = rolling_sum(i_amt, n + 1)
     p_cum = rolling_sum(p_amt, n + 1)
     ob = obv(C, V)
     mf = mfi(H, L, C, V, R["mfi_days"])
+    ma_t = sma(C, TREND_DAYS)
+    cm = cmf(H, L, C, V, CMF_DAYS)
 
     signals = []
     flat = 0            # 외인평단이 오르지 않고 멈춰 있던 일수
@@ -408,6 +423,12 @@ def analyze(rows, rule=None):
             chk.append("MFI 상승")
         if i and ob[i] > ob[i - 1]:
             chk.append("OBV 상승")
+        if ma_t[i] is not None and C[i] > ma_t[i]:              # 여기부터 0.9.14 - 타점은 그대로, 확인 조건만 늘림
+            chk.append("60일선 위")
+        if f_flow[i] > 0 and i_flow[i] > 0:
+            chk.append("외인·기관 동반")
+        if cm[i] is not None and cm[i] > 0:
+            chk.append("CMF 유입")
         sig = None
         if a is not None:
             if below and not was_below:
@@ -442,7 +463,7 @@ def analyze(rows, rule=None):
         "hold": [_hold(r.get("hold")) for r in rows],
     }
     return {"series": series, "signals": signals, "state": current_state(series, signals, R),
-            "backtest": backtest(series, signals, int(R.get("min_score", 0))), "rule": R}
+            "backtest": backtest(series, signals, int(R.get("min_score", 0)), R["cost_pct"]), "rule": R}
 
 
 def current_state(S, signals, R):
@@ -469,33 +490,59 @@ def current_state(S, signals, R):
             "last_signal": signals[-1] if signals else None}
 
 
-def backtest(S, signals, min_score=0):
-    """매수 신호 날 종가에 사서 첫 손절 신호 날 종가에 판다 (수수료 · 세금 · 호가 차이 제외)."""
-    trades, pos = [], None
+def backtest(S, signals, min_score=0, cost_pct=0.25):
+    """타점 다음 거래일 시가에 사고판다 (외국인 순매수는 장 마감 뒤 확정되므로 당일 종가로는 살 수 없음, 0.9.14).
+    왕복 비용 cost_pct % 는 팔 때 한 번에 뺀다 (보유 중 · 단순 보유도 지금 판 것으로 봄). 시가가 0 인 날 (거래 정지) 은 종가."""
+    O, C, D, n = S["open"], S["close"], S["date"], len(S["close"])
+    keep = 1.0 - cost_pct / 100.0
+    trades, spans, pos, pending = [], [], None, None
+
+    def close_trade(j, px, is_open):
+        s, i0, px0 = pos
+        g = px / px0 * keep
+        trades.append({"in": D[i0], "in_px": px0, "out": D[j], "out_px": px, "ret": round((g - 1.0) * 100.0, 2),
+                       "days": j - i0, "score": s["score"], "open": is_open})
+        spans.append((i0, n if is_open else j, px0, g))
+
     for s in signals:
+        j = s["i"] + 1
         if s["type"] == "BUY" and pos is None and s["score"] >= min_score:
-            pos = s
+            if j < n:
+                pos = (s, j, O[j] or C[j])
+            else:
+                pending = {"type": "BUY", "date": s["date"]}     # 마지막 날 타점 - 다음 거래일 시가 예정
         elif s["type"] == "SELL" and pos is not None:
-            trades.append({"in": pos["date"], "in_px": pos["close"], "out": s["date"], "out_px": s["close"],
-                           "ret": round((s["close"] / pos["close"] - 1.0) * 100.0, 2),
-                           "days": s["i"] - pos["i"], "score": pos["score"], "open": False})
-            pos = None
-    if pos is not None and S["close"]:
-        c = S["close"][-1]
-        trades.append({"in": pos["date"], "in_px": pos["close"], "out": S["date"][-1], "out_px": c,
-                       "ret": round((c / pos["close"] - 1.0) * 100.0, 2),
-                       "days": len(S["close"]) - 1 - pos["i"], "score": pos["score"], "open": True})
+            if j < n:
+                close_trade(j, O[j] or C[j], False)
+                pos = None
+            else:
+                pending = {"type": "SELL", "date": s["date"]}
+    if pos is not None:
+        close_trade(n - 1, C[-1], True)
+    # 최대 낙폭: 날마다 종가로 잰 자산이 그때까지의 최고에서 가장 많이 내려간 %
+    eq, peak, mdd, k = 1.0, 1.0, 0.0, 0
+    h_peak, h_mdd = 0.0, 0.0
+    for i in range(n):
+        if k < len(spans) and spans[k][1] == i:
+            eq *= spans[k][3]
+            k += 1
+        m = eq * (C[i] / spans[k][2]) if k < len(spans) and spans[k][0] <= i else eq
+        peak = max(peak, m)
+        mdd = min(mdd, m / peak - 1.0)
+        h_peak = max(h_peak, float(C[i]))
+        h_mdd = min(h_mdd, C[i] / h_peak - 1.0 if h_peak else 0.0)
     rets = [t["ret"] for t in trades]
     wins = [r for r in rets if r > 0]
     total = 1.0
     for r in rets:
         total *= 1.0 + r / 100.0
-    bh = (S["close"][-1] / S["close"][0] - 1.0) * 100.0 if S["close"] else 0.0
+    bh = (C[-1] / C[0] * keep - 1.0) * 100.0 if C else 0.0
     return {"trades": trades, "count": len(trades),
             "win_rate": round(100.0 * len(wins) / len(rets), 1) if rets else None,
             "avg_ret": round(sum(rets) / len(rets), 2) if rets else None,
             "worst": min(rets) if rets else None, "best": max(rets) if rets else None,
-            "total": round((total - 1.0) * 100.0, 2), "buy_hold": round(bh, 2)}
+            "total": round((total - 1.0) * 100.0, 2), "buy_hold": round(bh, 2),
+            "mdd": round(mdd * 100.0, 2), "hold_mdd": round(h_mdd * 100.0, 2), "cost_pct": cost_pct, "pending": pending}
 
 
 def run(code, start=None, rule=None, cache_sec=600):
