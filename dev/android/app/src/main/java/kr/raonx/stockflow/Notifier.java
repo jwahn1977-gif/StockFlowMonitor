@@ -20,9 +20,9 @@ public final class Notifier {
         ctx = c.getApplicationContext();
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         NotificationChannel a = new NotificationChannel(CH_ALERT, "조건 알림 · 예약 매매", NotificationManager.IMPORTANCE_HIGH);
-        a.setDescription("가격 · 등락률 · 거래량 · 외인평단 조건이 맞았을 때 (주문은 하지 않음)");
+        a.setDescription("가격 · 등락률 · 거래량 · 외인평단 · 타점 조건이 맞았을 때 (주문은 하지 않음)");
         NotificationChannel w = new NotificationChannel(CH_WATCH, "백그라운드 감시", NotificationManager.IMPORTANCE_LOW);
-        w.setDescription("앱을 내려도 장중 조건을 확인하는 동안 표시");
+        w.setDescription("앱을 내려도 조건을 확인하는 동안 표시");
         nm.createNotificationChannel(a);
         nm.createNotificationChannel(w);
     }
@@ -32,10 +32,11 @@ public final class Notifier {
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** 파이썬에서 부른다. 알림 권한이 없으면 조용히 넘어간다. */
-    public static boolean show(String title, String body) {
+    /** 파이썬에서 부른다. 알림 권한이 없으면 false. */
+    public static synchronized boolean show(String title, String body) {
         if (ctx == null) return false;
         try {
+            if (!ctx.getSystemService(NotificationManager.class).areNotificationsEnabled()) return false;
             Notification n = new Notification.Builder(ctx, CH_ALERT)
                     .setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle(title)

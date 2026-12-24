@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />   <!-- 화면이 꺼져도 장중 30 초마다 확인 (0.9.16) -->
     <!-- 주문 계산 칸 [증권사 앱 열기]: Android 11+ 는 열어 볼 앱을 여기에 적어야 보임 (패키지 이름은 Google Play 상세 페이지로 확인, 2026-12-11) -->
     <queries>
         <package android:name="com.sks.android.neojoopasoo" />   <!-- SK증권 주파수3 -->

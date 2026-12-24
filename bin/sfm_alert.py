@@ -293,6 +293,37 @@ def check(force=False, part="all"):
     return fired
 
 
+def watch_plan(now, px, sig):
+    """휴대폰 감시 서비스 시간표 → (지금부터 CPU 를 깨워 둘 초, 다음에 깨울 때까지 초, 0 = 깨울 일 없음). Rust 판 alert::watch_plan 과 같음.
+    시세 조건 (px): 장중 (08:55 ~ 15:31) 내내 깨워 둠. 타점 (sig): 평일 08 ~ 22 시 30 분마다 4 분.
+    잠든 휴대폰은 알람을 늦게 (많게는 75 %, 1 시간) 울리므로 다음 시작 시각까지 남은 시간의 4/7 씩 나눠 다가간다."""
+    day, wd, t = 86400, now.weekday(), now.hour * 3600 + now.minute * 60 + now.second
+    op, close, s0, s1 = 8 * 3600 + 55 * 60, 15 * 3600 + 31 * 60, 8 * 3600, 22 * 3600
+    hold, nxt = 0, []
+
+    def near(at):                                        # 다음 평일의 그 시각까지 (오늘 아직 안 지났으면 오늘)
+        d = next(k * day + at - t for k in range(8) if (wd + k) % 7 < 5 and k * day + at > t)
+        return d if d <= 600 else max(d * 4 // 7, d - 3600)
+    if px:
+        if wd < 5 and op <= t < close:
+            hold = close - t
+        nxt.append(near(op))
+    if sig:
+        if wd < 5 and s0 <= t < s1:
+            hold = max(hold, 240)
+            nxt.append(SIG_EVERY)
+        else:
+            nxt.append(near(s0))
+    return hold, max(min(nxt), 60) if nxt else 0
+
+
+def watch_plan_now():
+    with _lock:
+        d = load()
+    on = [r["kind"] in SIG for r in d["rules"] if r.get("enabled")] if d.get("enabled") else []
+    return watch_plan(datetime.datetime.now(_KST), False in on, True in on)
+
+
 def status():
     d = load()
     return {"rules": d["rules"], "events": d["events"][-100:][::-1], "enabled": d.get("enabled", True), "kinds": KINDS,

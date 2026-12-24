@@ -38,6 +38,12 @@ def token():
     return _tok or ""
 
 
+def watch_plan():
+    """감시 서비스 (WatchService) 시간표: [깨워 둘 초, 다음 알람까지 초]. start() 뒤에 부른다."""
+    import sfm_alert
+    return list(sfm_alert.watch_plan_now())
+
+
 def _notify(title, body):
     """휴대폰 알림 (Java Notifier.show). 알림 권한이 없으면 False."""
     try:

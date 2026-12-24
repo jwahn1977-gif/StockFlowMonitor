@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sfm_core as core
 
-VERSION = "0.9.15"
+VERSION = "0.9.16"
 UI_DIR = os.environ.get("SFM_UI") or os.path.join(HERE, "ui")   # 안드로이드는 앱이 풀어 둔 화면 폴더 (SFM_UI)
 _lock = threading.Lock()
 
@@ -452,9 +452,10 @@ class Api:
     def alert_test(self):
         try:
             import sfm_alert
-            if sfm_alert.NOTIFY:
-                sfm_alert.NOTIFY("StockFlowMonitor 알림 시험", "알림이 이렇게 보입니다. 조건이 맞으면 같은 꼴로 알려 줍니다.")
-            return {"ok": True, "result": bool(sfm_alert.NOTIFY)}
+            ok = False
+            if sfm_alert.NOTIFY:                         # False 를 돌려주면 못 띄운 것 (휴대폰 알림 권한 없음, 0.9.16). PC 판은 돌려주는 값이 없음
+                ok = sfm_alert.NOTIFY("StockFlowMonitor 알림 시험", "알림이 이렇게 보입니다. 조건이 맞으면 같은 꼴로 알려 줍니다.") is not False
+            return {"ok": True, "result": ok}
         except Exception as e:
             return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
 

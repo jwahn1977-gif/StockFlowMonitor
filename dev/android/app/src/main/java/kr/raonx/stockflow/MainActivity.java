@@ -2,7 +2,6 @@ package kr.raonx.stockflow;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.res.AssetManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,16 +12,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
 
-import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 
-/** 앱 시작: assets 의 화면 · 수수료 표를 앱 저장소로 풀고, 파이썬 로컬 서버를 띄운 뒤 WebView 로 연다. */
+/** 앱 시작: 파이썬 로컬 서버를 띄운 뒤 (Engine) WebView 로 연다. */
 public class MainActivity extends Activity {
     private WebView web;
 
@@ -33,7 +25,7 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
-        if (getSharedPreferences("sfm", MODE_PRIVATE).getBoolean("bg", false)) startWatch(true);
+        if (WatchService.isOn(this)) WatchService.apply(this);
         TextView wait = new TextView(this);
         wait.setText("StockFlow 시작 중…");
         wait.setTextColor(0xFFE2E8F0);
@@ -44,14 +36,8 @@ public class MainActivity extends Activity {
             int port = 0;
             String tok = "";
             try {
-                File root = getFilesDir();
-                copyAssets(getAssets(), "ui", new File(root, "ui"));
-                copyAssets(getAssets(), "library", new File(root, "library"));
-                if (!Python.isStarted()) Python.start(new AndroidPlatform(this));
-                PyObject m = Python.getInstance().getModule("sfm_android");
-                port = m.callAttr("start", root.getAbsolutePath(),
-                        new File(root, "ui").getAbsolutePath()).toInt();
-                tok = m.callAttr("token").toString();     // 2026-12-12 검토 P1: 앱 안 서버 API 토큰
+                port = Engine.start(this);
+                tok = Engine.token();
             } catch (Throwable t) {
                 err = t.toString();
             }
@@ -59,6 +45,7 @@ public class MainActivity extends Activity {
             final int p = port;
             final String t = tok;
             new Handler(Looper.getMainLooper()).post(() -> {
+                if (isDestroyed()) return;
                 if (e != null) { wait.setText("시작 실패\n" + e); return; }
                 openWeb(p, t);
             });
@@ -68,6 +55,7 @@ public class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void openWeb(int port, String tok) {
         web = new WebView(this);
+        web.resumeTimers();                                   // 타이머 멈춤은 프로세스 전체에 걸려 있어 새 화면에서도 풀어 줌
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -108,25 +96,44 @@ public class MainActivity extends Activity {
         web.loadUrl("http://127.0.0.1:" + port + "/index.html#t=" + tok);   // 토큰은 # 뒤라 서버 기록 · 다른 앱에 안 감
     }
 
-    /** 백그라운드 감시 서비스 켜기 · 끄기 (설정은 앱 저장소에 남아 다음에 켤 때도 그대로) */
-    private void startWatch(boolean on) {
-        android.content.Intent i = new android.content.Intent(this, WatchService.class);
-        try {
-            if (on) startForegroundService(i); else stopService(i);
-        } catch (Exception ignored) { }
+    // 앱을 내릴 때 시간표를 다시 계산 (화면에서 조건을 더하거나 지웠을 수 있음)
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (WatchService.isOn(this)) WatchService.apply(this);
+    }
+
+    // 감시 서비스가 CPU 를 깨워 두는 동안 안 보이는 화면까지 7 ~ 30 초마다 새로 받지 않게 화면 타이머를 멈춤 (0.9.16, 알림 감시는 파이썬이라 계속)
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (web != null) web.pauseTimers();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (web != null) web.resumeTimers();
+    }
+
+    // 밀어 닫아도 프로세스는 남으므로 화면을 직접 지움 (다시 열면 새로 만듦)
+    @Override
+    protected void onDestroy() {
+        if (web != null) { web.destroy(); web = null; }
+        super.onDestroy();
     }
 
     private class Bridge {
         @android.webkit.JavascriptInterface
         public boolean bgState() {
-            return getSharedPreferences("sfm", MODE_PRIVATE).getBoolean("bg", false);
+            return WatchService.isOn(MainActivity.this);
         }
 
         @android.webkit.JavascriptInterface
         public boolean bgToggle() {
             boolean on = !bgState();
-            getSharedPreferences("sfm", MODE_PRIVATE).edit().putBoolean("bg", on).apply();
-            runOnUiThread(() -> startWatch(on));
+            WatchService.set(MainActivity.this, on);
+            runOnUiThread(() -> WatchService.apply(MainActivity.this));
             return on;
         }
 
@@ -190,21 +197,5 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web != null && web.canGoBack()) web.goBack();
         else super.onBackPressed();
-    }
-
-    /** assets 폴더를 통째로 복사 (앱을 켤 때마다 새로 = 업데이트 반영). */
-    private static void copyAssets(AssetManager am, String path, File dst) throws Exception {
-        String[] list = am.list(path);
-        if (list == null || list.length == 0) {
-            dst.getParentFile().mkdirs();
-            try (InputStream in = am.open(path); OutputStream out = new FileOutputStream(dst)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            }
-            return;
-        }
-        dst.mkdirs();
-        for (String c : list) copyAssets(am, path + "/" + c, new File(dst, c));
     }
 }

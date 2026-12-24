@@ -69,6 +69,40 @@ class AlertTest(unittest.TestCase):
         self.assertEqual(A.check(), [])
         self.assertEqual(len(A.check(force=True)), 1)
 
+    def test_watch_plan(self):
+        """0.9.16 휴대폰 감시 시간표 - Rust 판 tests/core_test.rs watch_plan_times 와 같은 값"""
+        import datetime
+        def at(d, h, m):
+            return datetime.datetime(2026, 12, d, h, m)          # 24 일 = 목요일
+        p = A.watch_plan
+        self.assertEqual(p(at(24, 10, 0), False, False), (0, 0))
+        self.assertEqual(p(at(24, 10, 0), True, False)[0], 5 * 3600 + 31 * 60)
+        self.assertEqual(p(at(24, 10, 0), True, True)[1], 1800)
+        self.assertEqual(p(at(24, 16, 0), False, True), (240, 1800))
+        self.assertEqual(p(at(24, 16, 0), True, False)[0], 0)
+        self.assertEqual(p(at(26, 10, 0), True, True)[0], 0)     # 토요일
+        self.assertEqual(p(at(24, 8, 50), True, False), (0, 300))
+        t, n = at(25, 22, 30), 0                                 # 알람이 가장 늦게 와도 월요일 09:00 전에 깨어 있는가
+        while True:
+            hold, nxt = p(t, True, False)
+            if hold:
+                break
+            t += datetime.timedelta(seconds=nxt + (0 if nxt <= 600 else min(nxt * 3 // 4, 3600)))
+            n += 1
+            self.assertLess(n, 80)
+        self.assertTrue(at(28, 8, 55) <= t < at(28, 9, 0), t)
+
+    def test_watch_plan_now(self):
+        self.assertEqual(A.watch_plan_now(), (0, 0))             # 조건 없음 = 깨우지 않음
+        r = A.rule_save({"code": "005930", "kind": "price_le", "value": 1})
+        self.assertGreater(A.watch_plan_now()[1], 0)
+        A.rule_toggle(r["id"], False)
+        self.assertEqual(A.watch_plan_now(), (0, 0))
+        A.rule_save({"code": "ALL", "kind": "sig_buy"})
+        self.assertGreater(A.watch_plan_now()[1], 0)
+        A.set_enabled(False)
+        self.assertEqual(A.watch_plan_now(), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
