@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sfm_core as core
 
-VERSION = "0.9.16"
+VERSION = "0.9.17"
 UI_DIR = os.environ.get("SFM_UI") or os.path.join(HERE, "ui")   # 안드로이드는 앱이 풀어 둔 화면 폴더 (SFM_UI)
 _lock = threading.Lock()
 
@@ -386,6 +386,20 @@ class Api:
 
     def calendar(self):
         return self._sc("calendar")
+
+    # ---- 전투력 상황판 (sfm_power, v0.9.17)
+    def _pw(self, fn, *a):
+        try:
+            import sfm_power
+            return {"ok": True, "result": getattr(sfm_power, fn)(*a)}
+        except Exception as e:
+            return {"ok": False, "error": str(e) if isinstance(e, ValueError) else "%s: %s" % (type(e).__name__, e)}
+
+    def power_base(self, extra=None):
+        return self._pw("base", extra)
+
+    def power_rows(self, items=None):
+        return self._pw("rows", items)
 
     # ---- 매매동향 · 시장 동향 (sfm_market: 네이버 증권 공개 자료)
     def _mk(self, fn, *a):
