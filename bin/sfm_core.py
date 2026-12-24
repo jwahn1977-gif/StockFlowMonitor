@@ -402,7 +402,7 @@ def analyze(rows, rule=None):
     ma_t = sma(C, TREND_DAYS)
     cm = cmf(H, L, C, V, CMF_DAYS)
 
-    signals = []
+    signals, chk = [], []
     flat = 0            # 외인평단이 오르지 않고 멈춰 있던 일수
     was_below = False   # 전날 종가가 외인평단 아래였는가
     for i in range(n):
@@ -462,11 +462,11 @@ def analyze(rows, rule=None):
         "i_amt": rd(i_amt), "p_amt": rd(p_amt),
         "hold": [_hold(r.get("hold")) for r in rows],
     }
-    return {"series": series, "signals": signals, "state": current_state(series, signals, R),
+    return {"series": series, "signals": signals, "state": current_state(series, signals, R, chk),
             "backtest": backtest(series, signals, int(R.get("min_score", 0)), R["cost_pct"]), "rule": R}
 
 
-def current_state(S, signals, R):
+def current_state(S, signals, R, checks=()):
     i = len(S["date"]) - 1
     if i < 0:
         return {}
@@ -486,7 +486,7 @@ def current_state(S, signals, R):
     return {"date": S["date"][i], "close": c, "f_avg": a, "i_avg": S["i_avg"][i], "p_avg": S["p_avg"][i],
             "gap": None if gap is None else round(gap, 2), "zone": zone, "text": text,
             "vratio": S["vratio"][i], "f_flow": S["f_flow"][i], "mfi": S["mfi"][i],
-            "frgn": S["frgn"][i], "has_flow": S["has_flow"][i],
+            "frgn": S["frgn"][i], "has_flow": S["has_flow"][i], "checks": list(checks),      # 마지막 날의 확인 조건 (조건검색, 0.9.15)
             "last_signal": signals[-1] if signals else None}
 
 

@@ -138,6 +138,29 @@ public class MainActivity extends Activity {
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED));
         }
 
+        /** 표 CSV 를 다운로드 폴더 (Download/StockFlowMonitor) 에 저장, 저장한 위치 글 (못 하면 "") - 안드로이드 10 이상 (권한 필요 없음) */
+        @android.webkit.JavascriptInterface
+        public String saveCsv(String name, String text) {
+            if (android.os.Build.VERSION.SDK_INT < 29) return "";
+            String fn = name.replaceAll("[\\\\/:*?\"<>|\\s]+", "_") + ".csv", dir = "Download/StockFlowMonitor";
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fn);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/csv");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, dir);
+            android.net.Uri u = null;
+            try {
+                u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) return "";
+                try (OutputStream o = getContentResolver().openOutputStream(u)) {
+                    o.write(("\uFEFF" + text).getBytes(java.nio.charset.StandardCharsets.UTF_8));     // BOM = 엑셀 한글
+                }
+                return dir + "/" + fn;
+            } catch (Exception e) {
+                if (u != null) try { getContentResolver().delete(u, null, null); } catch (Exception x) { }
+                return "";
+            }
+        }
+
         /** 주문 계산 칸 [증권사 앱 열기]: 종목 코드 · 수량 · 가격 글을 클립보드에 넣음 */
         @android.webkit.JavascriptInterface
         public void copyText(String text) {

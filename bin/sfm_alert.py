@@ -4,6 +4,8 @@
 규칙 (config/alerts.json 의 rules):
   kind  price_ge 가격 이상 · price_le 가격 이하 · chg_ge 등락률 이상 (%) · chg_le 등락률 이하 (%)
         vol_ge 거래량 배율 이상 (당일 누적 ÷ 20 일 평균) · favg_up 외인평단 위로 돌파 · favg_dn 외인평단 아래로 이탈
+        sig_buy 새 매수 타점 · sig_sell 새 손절 타점 (0.9.15): strat = favg · ichi · boll · ma, code = ALL 이면 관심 종목 전체.
+        하루 자료가 확정된 뒤 (평일 08:00 ~ 22:00, 30 분마다) 확인하고, 종목마다 같은 날 타점은 한 번만 알린다 (seen)
   order 예약 매매일 때 {side: buy|sell, qty, price} — 조건이 맞으면 '주문할 때' 라고 알리기만 한다 (실제 주문은 하지 않음)
   repeat once (한 번 알리고 끔) · daily (하루 한 번)
 감시: 장중 (평일 09:00 ~ 15:30, 한국 시각) 30 초마다 네이버 금융 실시간 시세로 확인. 알린 것은 events 에 남는다.
@@ -21,12 +23,16 @@ import sfm_core as core
 
 RT = "https://polling.finance.naver.com/api/realtime/domestic/stock/%s"
 KINDS = {"price_ge": "가격 이상", "price_le": "가격 이하", "chg_ge": "등락률 이상 (%)", "chg_le": "등락률 이하 (%)",
-         "vol_ge": "거래량 배율 이상 (20 일 평균 대비)", "favg_up": "외인평단 위로 돌파", "favg_dn": "외인평단 아래로 이탈"}
+         "vol_ge": "거래량 배율 이상 (20 일 평균 대비)", "favg_up": "외인평단 위로 돌파", "favg_dn": "외인평단 아래로 이탈",
+         "sig_buy": "새 ▲ 매수 타점 (하루 자료 확정 뒤)", "sig_sell": "새 ▼ 손절 타점 (하루 자료 확정 뒤)"}
+SIG = ("sig_buy", "sig_sell")
+SIG_EVERY = 1800                    # 타점 확인 간격 (초)
 NOTIFY = None                       # 함수 (title, body) — 바깥에서 끼움
 INTERVAL = 30
 _lock = threading.RLock()
 _thread = None
-_state = {"last_check": "", "market": "", "error": "", "next": ""}
+_sig_at = 0.0
+_state = {"last_check": "", "market": "", "error": "", "next": "", "sig_check": ""}
 _KST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -65,18 +71,22 @@ def _num(x):
 def rule_save(r):
     """새 규칙 (id 없음) 또는 고침. 반환: 저장된 규칙"""
     code = "".join(ch for ch in str(r.get("code", "")).upper() if ch.isalnum())[:6]
-    if not core.is_kr(code):
-        raise ValueError("국내 6 자리 종목 코드만 감시할 수 있습니다 (예: 005930).")
     kind = r.get("kind")
+    if not core.is_kr(code) and not (code == "ALL" and kind in SIG):
+        raise ValueError("국내 6 자리 종목 코드만 감시할 수 있습니다 (예: 005930).")
     if kind not in KINDS:
         raise ValueError("알림 조건을 골라 주세요.")
     val = _num(r.get("value"))
-    if kind in ("favg_up", "favg_dn"):
+    if kind in ("favg_up", "favg_dn") + SIG:
         val = None                                  # 외인평단 돌파 · 이탈은 값이 필요 없음
     elif val is None:
         raise ValueError("조건 값을 숫자로 넣어 주세요.")
     order = None
-    if r.get("order"):
+    strat = None
+    if kind in SIG:
+        import sfm_screen
+        strat = r.get("strat") if r.get("strat") in dict(sfm_screen.STRATS) else "favg"
+    if r.get("order") and kind not in SIG:
         o = r["order"]
         side = o.get("side") if o.get("side") in ("buy", "sell") else None
         qty = _num(o.get("qty"))
@@ -91,7 +101,8 @@ def rule_save(r):
                "enabled": bool(r.get("enabled", True)), "memo": str(r.get("memo") or "")[:100],
                "created": (old or {}).get("created") or time.strftime("%Y-%m-%d %H:%M"),
                "fired": (old or {}).get("fired") if old and old.get("kind") == kind and old.get("value") == val else None,
-               "side": (old or {}).get("side") if old and old.get("kind") == kind else None}   # 같은 종류면 평단 위 · 아래 기억 유지 (2026-12-13 검토 P11)
+               "side": (old or {}).get("side") if old and old.get("kind") == kind else None,   # 같은 종류면 평단 위 · 아래 기억 유지 (2026-12-13 검토 P11)
+               "strat": strat, "seen": (old or {}).get("seen") or {} if old and old.get("kind") == kind and old.get("strat") == strat else {}}
         if old:
             d["rules"][d["rules"].index(old)] = new
         else:
@@ -177,18 +188,57 @@ def _text(r, q):
     return title, body
 
 
-def check(force=False):
-    """한 번 확인. 반환: 이번에 울린 알림 목록"""
+def _sig_check(r):
+    """타점 규칙 하나 확인 → 이번에 울릴 알림 목록 (r["seen"] 을 고침)"""
+    import sfm_screen
+    if r["code"] == "ALL":
+        todo = [(x["code"], x["name"]) for x in core.load_settings()["stocks"] if core.is_kr(x["code"])]
+    else:
+        todo = [(r["code"], r.get("name") or r["code"])]
+    want, out, seen = "BUY" if r["kind"] == "sig_buy" else "SELL", [], dict(r.get("seen") or {})
+    for code, name in todo:
+        try:
+            s = sfm_screen.last_signal(code, r.get("strat") or "favg")
+        except Exception:
+            continue                                     # 못 받은 종목은 다음 번에 다시
+        if not s or s["type"] != want or seen.get(code) == s["date"]:
+            continue
+        seen[code] = s["date"]
+        body = "%s/%s 종가 %s · %s" % (s["date"][4:6], s["date"][6:], "{:,.0f}".format(s["close"]), s["why"])
+        if s.get("score"):
+            body += " · 확인 조건 %d 개" % s["score"]
+        if r.get("memo"):
+            body += " · " + r["memo"]
+        out.append({"time": core.kst("%Y-%m-%d %H:%M:%S"), "id": r["id"], "code": code, "order": False, "body": body,
+                    "title": "%s 타점: %s (%s)" % ("▲ 매수" if want == "BUY" else "▼ 손절", name, dict(sfm_screen.STRATS)[r.get("strat") or "favg"])})
+    r["seen"] = seen
+    if out:
+        r["fired"] = out[-1]["time"]
+    return out
+
+
+def sig_due(n):
+    """타점을 확인할 때인가 (평일 08:00 ~ 22:00, 30 분마다)"""
+    return n.weekday() < 5 and 8 <= n.hour < 22 and time.time() - _sig_at >= SIG_EVERY
+
+
+def check(force=False, part="all"):
+    """한 번 확인. part = px (시세 조건) · sig (타점) · all. 반환: 이번에 울린 알림 목록"""
     with _lock:
         d = load()
-        rules = [r for r in d["rules"] if r.get("enabled")]
+        rules = [r for r in d["rules"] if r.get("enabled") and part in ("all", "sig" if r["kind"] in SIG else "px")]
     if not rules or (not d.get("enabled") and not force):
         return []
-    q = quotes([r["code"] for r in rules])
+    px = [r["code"] for r in rules if r["kind"] not in SIG]
+    q = quotes(px) if px else {}
     today = core.kst("%Y-%m-%d")
     fired = []
     daily = {}
     for r in rules:
+        if r["kind"] in SIG:
+            if not (r.get("fired") and r["repeat"] == "once"):
+                fired += _sig_check(r)
+            continue
         x = q.get(r["code"])
         if not x or x.get("price") is None:
             continue
@@ -228,6 +278,8 @@ def check(force=False):
         for r in d["rules"]:
             if r["id"] in cur:
                 r["fired"], r["side"] = cur[r["id"]].get("fired"), cur[r["id"]].get("side")
+                if r["kind"] in SIG:
+                    r["seen"] = cur[r["id"]].get("seen") or {}
                 if r["fired"] and r["repeat"] == "once" and any(e["id"] == r["id"] for e in fired):
                     r["enabled"] = False
         d["events"].extend(fired)
@@ -248,11 +300,16 @@ def status():
 
 
 def _loop():
+    global _sig_at
     while True:
         n = datetime.datetime.now(_KST)
         try:
+            if sig_due(n):
+                _sig_at = time.time()
+                check(part="sig")
+                _state["sig_check"] = n.strftime("%m-%d %H:%M")
             if market_open(n):
-                check()
+                check(part="px")
                 _state.update(last_check=n.strftime("%H:%M:%S"), market="open", error="")
             else:
                 _state.update(market="closed")

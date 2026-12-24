@@ -16,7 +16,7 @@ public class WatchService extends Service {
         Notification n = new Notification.Builder(this, Notifier.CH_WATCH)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("StockFlow 알림 감시 중")
-                .setContentText("장중 (평일 09:00 ~ 15:30) 30 초마다 조건을 확인합니다. 끄기: 앱 [알림] 화면.")
+                .setContentText("장중 (평일 09:00 ~ 15:30) 30 초마다 가격, 평일 08 ~ 22 시 30 분마다 타점을 확인합니다. 끄기: 앱 [알림] 화면.")
                 .setContentIntent(Notifier.openApp(this))
                 .setOngoing(true)
                 .build();

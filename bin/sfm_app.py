@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sfm_core as core
 
-VERSION = "0.9.13"
+VERSION = "0.9.15"
 UI_DIR = os.environ.get("SFM_UI") or os.path.join(HERE, "ui")   # 안드로이드는 앱이 풀어 둔 화면 폴더 (SFM_UI)
 _lock = threading.Lock()
 
@@ -216,6 +216,19 @@ class Api:
         subprocess.Popen(["explorer.exe", "/select,", p], creationflags=0x08000000)
         return {"ok": True}
 
+    def csv_save(self, name, text):
+        """표를 CSV 로 data\\export 에 저장 (엑셀이 한글을 바로 읽게 BOM · CRLF). 반환 {"path"}"""
+        try:
+            nm = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(name or "table"))[:60] or "table"
+            d = os.path.join(core.DATA_DIR, "export")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, "%s_%s.csv" % (nm, core.kst("%Y%m%d_%H%M%S")))
+            with open(path, "w", encoding="utf-8-sig", newline="") as f:
+                f.write(str(text or "").replace("\r\n", "\n").replace("\n", "\r\n"))
+            return {"ok": True, "path": path}
+        except Exception as e:
+            return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
+
     # ---------------- 장중 감시
     def live_snapshot(self):
         try:
@@ -353,6 +366,26 @@ class Api:
 
     def trades_1m(self, code, n=30):                       # 1 분 단위 체결 (다음 금융, 2026-12-12)
         return self._news("trades_1m", code, n)
+
+    # ---- 타점 전략 · 조건검색 · 목표가 / 리포트 · 일정 (sfm_screen, v0.9.15)
+    def _sc(self, fn, *a):
+        try:
+            import sfm_screen
+            return {"ok": True, "result": getattr(sfm_screen, fn)(*a)}
+        except Exception as e:
+            return {"ok": False, "error": str(e) if isinstance(e, ValueError) else "%s: %s" % (type(e).__name__, e)}
+
+    def strategies(self, code):
+        return self._sc("strategies", code)
+
+    def screen(self, market="KOSPI", n=100):
+        return self._sc("screen", market, n)
+
+    def stock_info(self, code):
+        return self._sc("stock_info", code)
+
+    def calendar(self):
+        return self._sc("calendar")
 
     # ---- 매매동향 · 시장 동향 (sfm_market: 네이버 증권 공개 자료)
     def _mk(self, fn, *a):

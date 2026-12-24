@@ -33,3 +33,10 @@
   보조지표 ADX (14) + DI · ATR (14, 종가 대비 %) · CMF (20) — `chart.js`, 기본 꺼짐. ADX · DI · ATR 은 TA-Lib 0.8, CMF 는 ta 와 값 같음 (라이브러리는 앱에 넣지 않음).
   백테스트: 타점 다음 거래일 시가에 매매 (외인 순매수는 장 마감 뒤 확정이라 당일 종가 매수는 불가능했음), 왕복 비용 `rule.cost_pct` (기본 0.25 % 가정, [규칙 설정]), 단순 보유도 같은 비용, 최대 낙폭 `mdd` · `hold_mdd`, 마지막 날 타점은 `pending`. **0.9.13 까지와 백테스트 숫자가 다름.**
   확인: Python 시험 68 통과 · 2 건너뜀, Rust core_test 9 통과, 두 판 analyze 비교 150 / 150 같음 (실제 30 종목 · 임의 자료). 리눅스에서 시험 — Windows · 휴대폰 빌드와 화면은 아직 확인 전.
+- (2026-12-24 00:52 LG) 0.9.14 APK 두 판 만듦 (versionCode 25 · 9014, 서명 SHA-256 3f012bd9… 같음). 시험 Python 70 · Rust 9 통과, compare_full 223 / 223 같음. PC exe 는 0.9.13 그대로 (다음 배포 때). 커밋 · push 안 함, README '지금 올라간 판' 도 push 할 때 고침. 휴대폰 확인 남음.
+- 0.9.15 (2026-12-24 LG, 사용자 "전부 추가하고 0.9.15 apk까지 진행해줘") 다른 증권사 앱과 견줘 빠진 것 6 가지, 두 판 같게. 새 모듈 `bin\sfm_screen.py` · Rust `src\screen.rs`, 새 화면 파일 `bin\ui\screen.js` (index.html 과 같이 두 저장소 md5 가 같아야 함). **PC exe 빌드 때 hidden-import 에 sfm_screen 넣을 것.**
+  ① [조건검색] 시총 상위 50 · 100 · 200 을 전략 타점 · 외인평단 위/아래 · 확인 조건 수 · 수급 동반 · RSI · 거래량 배율 · 20 일 수익률 · 최고가 대비로 거름 (거르기는 화면에서, 자료는 API `screen`). ② [알림] `sig_buy` · `sig_sell`: 종목 하나 또는 ALL (관심 종목 전체), 확정된 날만, 평일 08 ~ 22 시 30 분마다 (규칙에 `strat` · `seen`).
+  ③ [재무] 맨 위 목표가 평균 · 투자의견 · 리포트 (`stock_info`, 상승 여력 = 마지막 거래일 확정 종가 기준). ④ [일정] 관심 종목 공시 (실적 · IR · 주총 · 배당 · 증자) · 정기보고서 기한 (주말만 반영, 공휴일 아님) · 공모주 (`calendar`). 회사별 실적 발표 예정일은 공개 자료 없음 (네이버 irScheduleInfo 20 종목 모두 빈 값).
+  ⑤ [일봉 분석] '전략 비교' 탭: 외인평단 (기본, 그대로) · 일목균형표 · 볼린저 상단 돌파 · 이평 5 · 20 교차 백테스트 비교, 고른 전략의 ▲ · ▼ 를 차트에 (localStorage sfm_strat). ⑥ [CSV 저장] 표마다 (`csv_save` → data\export, 휴대폰 = SFMA.saveCsv → Download\StockFlowMonitor, 안드로이드 10 이상).
+  고친 것: [뉴스] 의 시황 뉴스가 안 나오던 것 (`mktLoad` 이름이 시장 동향과 겹침 → `mnewsLoad`) · [내 계좌] 매매 기록의 계좌 칸이 `undefined` 로 나오던 것 (`accName` 이름이 주문 계산 칸과 겹침 → `accNameOf`).
+- (2026-12-24 08:39 LG) 0.9.15 APK 두 판 만듦 (versionCode 26 · 9015, 서명 SHA-256 3f012bd9… 같음). 시험 Python 85 · Rust 10 통과, compare_full 302 / 302 같음, 화면 검사 폭 1500 · 400. PC exe 는 그대로 (다음 배포 때). 커밋 · push 함 (사용자 "커밋하고 push까지"), README 고침. 휴대폰 확인 남음.
